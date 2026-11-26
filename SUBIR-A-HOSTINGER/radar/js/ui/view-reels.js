@@ -105,7 +105,7 @@ export async function viewReels(app) {
     h('p', { class: 'hint' }, `Traer las cifras cuesta ${fmt.usd(ACTORS.igReels.usdPorResultado)} por reel. "Crear mi versión" descarga además el video: en Instagram Apify cobra ${fmt.usd(ACTORS.igReels.usdPorMBVideo)} por cada MB; en TikTok, ${fmt.usd(ACTORS.ttVideos.usdPorVideo)} por video. El costo real queda registrado en la actividad.`));
   if (elegidos.length) {
     cardA.append(table([
-      { h: 'Reel', wrap: true, v: (r) => h('span', {}, link(r.url, `@${creDe.get(r.creator_id)?.handle || '—'}`), ' · ', fmt.fecha(r.posted_at), h('br'), h('span', { class: 'muted' }, (r.caption || 'sin caption').slice(0, 70))) },
+      { h: 'Reel', wrap: true, v: (r) => h('span', {}, r.url ? link(r.url, `@${creDe.get(r.creator_id)?.handle || '—'}`) : `Tu archivo: ${r.nombre_archivo || '—'}`, ' · ', fmt.fecha(r.posted_at), h('br'), h('span', { class: 'muted' }, (r.caption || 'sin caption').slice(0, 70))) },
       { h: 'Vistas', n: true, v: (r) => fmt.n(r.views) },
       { h: 'Seguidores', n: true, v: (r) => fmt.n(creDe.get(r.creator_id)?.followers) },
       { h: 'Vistas ÷ seguidores', n: true, v: (r) => { const f = creDe.get(r.creator_id)?.followers; return f && r.views != null ? `${fmt.d(r.views / f, 1)}×` : '—'; } },
@@ -204,7 +204,7 @@ export async function viewReels(app) {
     if (an.length) der.append(h('details', {}, h('summary', {}, `Por qué engancha (${an.length} segmentos)`), h('p', { class: 'hint' }, `Anotado por ${an[0].generado_por}. Texto y tiempos de la transcripción; la interpretación es del modelo.`), ...renderAnotaciones(an)));
     out.push(h('section', { class: 'card', id: 'reelDetail' },
       h('h2', {}, `Reel de @${creDe.get(r.creator_id)?.handle || '—'}`, fila ? [' · ', etiquetaPill(fila.etiqueta)] : null),
-      h('p', { class: 'hint' }, link(r.url), ` · publicado el ${fmt.fecha(r.posted_at)}`),
+      h('p', { class: 'hint' }, r.url ? link(r.url) : `Tu archivo: ${r.nombre_archivo || '—'}`, r.posted_at ? ` · publicado el ${fmt.fecha(r.posted_at)}` : ''),
       h('div', { class: 'reelDetail' },
         videoUrl
           ? h('div', {}, h('video', { class: 'embed', src: videoUrl, controls: true, playsinline: true, preload: 'metadata', style: 'background:#000' }),

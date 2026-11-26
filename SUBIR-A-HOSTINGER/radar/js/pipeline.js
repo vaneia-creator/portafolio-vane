@@ -2,7 +2,7 @@
 
 import { ACTORS, NETWORKS, formulaVersion } from './core/config.js';
 import * as N from './core/normalize.js';
-import { buildAnnotations, verifyPainItems, validateScript, hedges, normText, buildVisual, validateEspejo, wordsInRange } from './core/validate.js';
+import { buildAnnotations, verifyPainItems, validateScript, hedges, normText, buildVisual, validateEspejo, wordsInRange, validateReplicas } from './core/validate.js';
 import { rankProject } from './core/virality.js';
 import { scoreClusters, topCitas, trendVerdict } from './core/pains.js';
 import * as P from './core/prompts.js';
@@ -461,6 +461,56 @@ export async function autoPains(project, onLog, { maxLeer = 240 } = {}) {
   const total = (await db.byProject('pain_mentions', project.id)).length;
   if (total) { const c = await clusterPains(project, onLog); onLog(`${c.clusters} grupos de dolores.`); }
   return e;
+}
+
+// ---------- Desglosar y replicar ----------
+/** Un video subido desde el equipo del usuario: se guarda como un reel más del proyecto. */
+export async function addUploadedVideo(project, file, onLog) {
+  if (!/^video\//.test(file.type) && !/\.(mp4|mov|m4v|webm)$/i.test(file.name)) throw new Error('El archivo no es un video (mp4, mov o webm).');
+  const huella = (await N.sha256Hex(`${file.name}|${file.size}|${file.lastModified}`)).slice(0, 12);
+  const cid = `${project.id}:archivo:subidos`;
+  if (!(await db.get('creators', cid))) await db.put('creators', { id: cid, project_id: project.id, plataforma: 'archivo', handle: 'video subido', followers: null, origen: 'enlace', captured_at: null, url: null });
+  const id = `${project.id}:up:${huella}`;
+  const reel = { id, project_id: project.id, creator_id: cid, plataforma: 'archivo', shortcode: huella, url: null, nombre_archivo: file.name, posted_at: null, duration_s: null,
+    caption: '', views: null, likes: null, comments: null, shares: null, saves: null, elegido: true, captured_at: ahora(), fuente_dato: `Archivo subido por ti (${file.name})` };
+  await db.put('reels', reel);
+  await db.put('videos', { id, project_id: project.id, reel_id: id, blob: file, size: file.size, type: /^video\//.test(file.type) ? file.type : 'video/mp4', guardado: ahora() });
+  onLog(`Video "${file.name}" guardado (${(file.size / 1048576).toFixed(1)} MB).`);
+  return reel;
+}
+
+/** Desglose paso a paso: analiza el reel (o lo vuelve a analizar si el análisis es anterior al desglose de entretenimiento). */
+export async function desglosar(project, reel, onLog, { forzar = false } = {}) {
+  if (!getSettings().keys.gemini) throw new Error('Falta la clave de Gemini (Configuración): es la que mira el video para desglosarlo.');
+  const tr = await db.get('transcripts', reel.id);
+  if (!forzar && tr?.visual?.desglose_v >= 2) { onLog('Este video ya estaba desglosado.'); return tr; }
+  await analizarReel(project, reel, { onLog });
+  const nuevo = await db.get('transcripts', reel.id);
+  if (!nuevo?.visual) throw new Error(`No se pudo desglosar el video: ${nuevo?.visual_error || 'sin análisis visual'}.`);
+  return nuevo;
+}
+
+/** 3 réplicas + 2 variaciones del video; con "gancho", cada una termina conectando con el objetivo indicado. */
+export async function crearReplicas(project, reel, { red: redKey, gancho, objetivo }, onLog) {
+  if (gancho && !String(objetivo || '').trim()) throw new Error('Escribe con qué servicio, producto u objetivo quieres conectar el video.');
+  const tr = await desglosar(project, reel, onLog);
+  const anot = (await db.byProject('annotations', project.id)).filter((a) => a.reel_id === reel.id);
+  const tomas = tomasDe(tr, anot);
+  const red = NETWORKS[redKey];
+  onLog(`Escribiendo 3 réplicas y 2 variaciones para ${red.nombre}${gancho ? ' con cierre hacia tu objetivo' : ''}…`);
+  const r = await llmJSON({ ...P.promptReplicas(project, red, reel, tomas, tr.visual, { gancho, objetivo: String(objetivo || '').trim() }), maxTokens: 5000 }, onLog);
+  const fuentes = [tr.texto, reel.caption, ...tomas.map((t) => t.texto_en_pantalla), ...tomas.map((t) => t.voz)];
+  const opciones = validateReplicas(r.json, tomas, red, fuentes, gancho);
+  const out = {
+    id: uid('out'), project_id: project.id, tipo: 'replicas', red: redKey, reel_id: reel.id, creado: r.fecha,
+    generado_por: `${r.proveedor} · ${r.modelo}`, formula_version: formulaVersion(getSettings().thresholds),
+    contenido_json: {
+      reel_url: reel.url, reel_nombre: reel.nombre_archivo || null, reel_views: reel.views, gancho: !!gancho, objetivo: gancho ? String(objetivo).trim() : '',
+      formato: tr.visual.formato, estructura: tr.visual.estructura, premisa: tr.visual.premisa, emocion: tr.visual.emocion, visual_modelo: tr.visual.modelo, opciones,
+    },
+  };
+  await db.put('outputs', out);
+  return out;
 }
 
 // ---------- M3: generador ----------

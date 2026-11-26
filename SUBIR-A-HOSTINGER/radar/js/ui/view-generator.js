@@ -45,8 +45,53 @@ function renderEspejo(o, borrar) {
 }
 const onDeleteBtn = (fn) => (fn ? btn('Eliminar', fn, 'small danger') : null);
 
+function textoOpcion(op, i) {
+  return [`OPCIÓN ${i + 1} · ${op.tipo === 'replica' ? 'Réplica' : 'Variación'} · ${op.titulo}`, op.situacion ? `Situación: ${op.situacion}` : '', op.que_cambia ? `Qué cambia: ${op.que_cambia}` : '',
+    ...op.filas.map((f) => `${f.toma ? `${f.toma} ` : ''}(${f.t_inicio_s}–${f.t_fin_s} s) | Grabas: ${f.que_grabas} | Pasa: ${f.que_pasa} | Dices: ${f.texto_hablado} | Pantalla: ${f.texto_pantalla} | Edición: ${f.edicion}`),
+    op.cta ? `CIERRE${op.cta.duracion_s ? ` (${op.cta.duracion_s} s)` : ''} | Grabas: ${op.cta.que_grabas} | Dices: ${op.cta.texto_hablado} | Pantalla: ${op.cta.texto_pantalla}` : '',
+    `Caption: ${op.caption}`].filter(Boolean).join('\n');
+}
+
+export function textoReplicas(o) {
+  const c = o.contenido_json;
+  return [`RÉPLICAS de ${c.reel_url || c.reel_nombre} · ${NETWORKS[o.red]?.nombre}${c.gancho ? ` · conectado con: ${c.objetivo}` : ''}`, `Formato: ${c.formato}`, `Estructura: ${c.estructura}`, '',
+    ...c.opciones.map((op, i) => textoOpcion(op, i) + '\n')].join('\n');
+}
+
+function renderReplicas(o, borrar) {
+  const c = o.contenido_json;
+  const red = NETWORKS[o.red];
+  const card = h('section', { class: 'card' },
+    h('h2', {}, `3 réplicas + 2 variaciones · ${red.nombre}`),
+    h('p', { class: 'hint' }, 'Basadas en ', c.reel_url ? link(c.reel_url, 'este video') : `tu archivo ${c.reel_nombre || ''}`, `${c.reel_views != null ? ` (${fmt.n(c.reel_views)} vistas)` : ''} · escritas por ${o.generado_por} el ${fmt.fechaHora(o.creado)}`),
+    c.gancho ? note('ok', `Modo gancho: cada opción termina conectando con «${c.objetivo}».`) : null,
+    h('p', { class: 'hint' }, `Formato: ${c.formato || '—'} · Estructura: ${c.estructura || '—'}`));
+  c.opciones.forEach((op, i) => {
+    const filas = op.filas.map((f) => ({ ...f }));
+    if (op.cta) { const fin = filas.length ? filas[filas.length - 1].t_fin_s : 0; filas.push({ toma: 'Cierre', t_inicio_s: fin, t_fin_s: op.cta.duracion_s ? Math.round((fin + op.cta.duracion_s) * 10) / 10 : fin, ...op.cta, que_pasa: op.cta.que_pasa || 'Conecta con tu objetivo', esCta: true }); }
+    card.append(h('details', { open: i === 0 },
+      h('summary', {}, `${i + 1}. ${op.tipo === 'replica' ? 'Réplica' : 'Variación'}: ${op.titulo} `, h('span', { class: `pill ${op.ok ? 'ok' : 'bad'}` }, op.ok ? 'lista' : 'revisar')),
+      op.situacion ? h('p', { style: 'margin-top:.4rem' }, h('b', {}, 'Situación: '), op.situacion) : null,
+      op.que_cambia ? h('p', { class: 'hint' }, h('b', {}, 'Qué cambia respecto al original: '), op.que_cambia) : null,
+      op.problemas.length ? note(op.ok ? 'warn' : 'bad', h('ul', {}, op.problemas.map((x) => h('li', {}, x.msg)))) : null,
+      filas.length ? table([
+        { h: 'Toma', v: (f) => h('span', {}, h('b', {}, f.toma || '—'), h('br'), h('span', { class: 'mono' }, `${f.t_inicio_s}–${f.t_fin_s} s`), f.esCta ? [h('br'), h('span', { class: 'pill viral' }, 'CTA')] : null) },
+        { h: 'En el original', wrap: true, v: (f) => (f.original ? h('span', { class: 'muted' }, [f.original.funcion_narrativa, f.original.que_se_ve].filter(Boolean).join(': ') || '—') : '—') },
+        { h: 'Qué grabas', wrap: true, v: (f) => h('span', {}, f.que_grabas || '—', f.edicion ? [h('br'), h('b', {}, 'Edición: '), f.edicion] : null) },
+        { h: 'Qué pasa', wrap: true, v: (f) => f.que_pasa || '—' },
+        { h: 'Qué se dice', wrap: true, v: (f) => f.texto_hablado || '—' },
+        { h: 'Texto en pantalla', wrap: true, v: (f) => (f.texto_pantalla ? `«${f.texto_pantalla}»` : '—') },
+      ], filas) : null,
+      op.caption ? h('p', { class: 'hint', style: 'white-space:pre-wrap' }, h('b', {}, 'Caption: '), op.caption) : null,
+      h('div', { class: 'row noprint' }, btn('Copiar esta opción', async () => { try { await navigator.clipboard.writeText(textoOpcion(op, i)); alert('Copiada.'); } catch { download(`opcion-${i + 1}.txt`, textoOpcion(op, i), 'text/plain'); } }, 'small alt'))));
+  });
+  card.append(h('div', { class: 'row noprint' }, btn('Descargar las 5 (.txt)', () => download('replicas.txt', textoReplicas(o), 'text/plain'), 'small alt'), borrar ? btn('Eliminar', borrar, 'small danger') : null));
+  return card;
+}
+
 export function renderOutput(o, onDelete) {
   if (o.tipo === 'espejo') return renderEspejo(o, onDelete);
+  if (o.tipo === 'replicas') return renderReplicas(o, onDelete);
   const c = o.contenido_json;
   const cab = h('p', { class: 'hint' }, `Dolor: "${c.cluster}" · generado por ${o.generado_por} el ${fmt.fechaHora(o.creado)} · fórmula ${o.formula_version}`);
   const citas = h('div', {}, h('h3', { class: 'sub3' }, 'Evidencia (citas reales)'), ...c.citas.map((x) => h('div', { class: 'cita' }, `«${x.cita}»`, h('small', {}, /^https?:/.test(x.url) ? link(x.url, 'ver origen') : x.url))));

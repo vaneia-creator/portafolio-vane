@@ -274,3 +274,23 @@ test('copia ZIP: lo que se empaqueta se recupera byte a byte', async () => {
   assert.equal(new TextDecoder().decode(out[0].data), '{"a":"ñ"}');
   assert.deepEqual(out[1].data, video);
 });
+
+test('réplicas: 3 fieles al formato toma a toma y 2 variaciones con tiempos; gancho exige cierre', async () => {
+  const { validateReplicas, buildVisual } = await import('../SUBIR-A-HOSTINGER/radar/js/core/validate.js');
+  const v = buildVisual({ global: { tipo_contenido: 'entretenimiento', premisa: 'Pedir café', estructura: 'pedido → malentendido → reacción', por_que_funciona: ['identificación', '', 'giro'] },
+    tomas: [{ t_inicio_s: 0, t_fin_s: 2, funcion_narrativa: 'gancho', por_que_funciona: 'sorpresa' }, { t_inicio_s: 2, t_fin_s: 6, funcion_narrativa: 'giro' }] }, 6);
+  assert.equal(v.desglose_v, 2); assert.deepEqual(v.por_que_funciona, ['identificación', 'giro']); assert.equal(v.tomas[0].funcion_narrativa, 'gancho');
+  const fila = (toma, txt) => ({ toma, que_grabas: 'plano', texto_hablado: txt });
+  const rep = (n, cta) => ({ titulo: `R${n}`, filas: [fila('B1', `hola ${n}`), fila('B2', `remate ${n}`)], cta, caption: 'ok #a' });
+  const vari = (cta) => ({ titulo: 'V', que_cambia: 'punto de vista', filas: [{ t_inicio_s: 0, t_fin_s: 3, texto_hablado: 'uno' }, { t_inicio_s: 3, t_fin_s: 8, texto_hablado: 'dos' }], cta, caption: '' });
+  const cta = { texto_hablado: 'Escríbeme BOT', duracion_s: 3 };
+  const ok = validateReplicas({ replicas: [rep(1, cta), rep(2, cta), rep(3, cta)], variaciones: [vari(cta), vari(cta)] }, v.tomas, NETWORKS.instagram, ['un café con leche por favor gracias'], true);
+  assert.equal(ok.length, 5); assert.ok(ok.every((o) => o.ok), JSON.stringify(ok.map((o) => o.problemas)));
+  assert.deepEqual(ok.map((o) => o.tipo), ['replica', 'replica', 'replica', 'variacion', 'variacion']);
+  assert.equal(ok[0].filas[1].t_fin_s, 6); assert.equal(ok[0].filas[0].original.funcion_narrativa, 'gancho');
+  const mal = validateReplicas({ replicas: [{ filas: [fila('B1', 'un café con leche por favor gracias amiga')] }], variaciones: [vari(null)] }, v.tomas, NETWORKS.instagram, ['un café con leche por favor gracias'], true);
+  const msgs = mal.flatMap((o) => o.problemas.map((p) => p.msg)).join('\n');
+  for (const re of [/falta la toma B2/, /copia una frase/, /falta el cierre que conecta/, /Se pidieron 3 réplicas y llegaron 1/, /Se pidieron 2 variaciones y llegaron 1/]) assert.match(msgs, re);
+  const sinGancho = validateReplicas({ replicas: [rep(1, null), rep(2, null), rep(3, null)], variaciones: [vari(null), vari(null)] }, v.tomas, NETWORKS.instagram, [], false);
+  assert.ok(sinGancho.every((o) => o.ok));
+});

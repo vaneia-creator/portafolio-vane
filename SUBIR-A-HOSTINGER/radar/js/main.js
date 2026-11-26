@@ -9,11 +9,13 @@ import { viewPains } from './ui/view-pains.js';
 import { viewGenerator } from './ui/view-generator.js';
 import { viewReport } from './ui/view-report.js';
 import { viewLibrary } from './ui/view-library.js';
+import { viewReplicar } from './ui/view-replicar.js';
 import { descargarCopia } from './ui/view-config.js';
 
 const TABS = [
   { id: 'proyecto', nombre: '1 · Proyecto', view: viewProject },
   { id: 'reels', nombre: '2 · Reels virales', view: viewReels, needsProject: true },
+  { id: 'replicar', nombre: 'Desglosar y replicar', view: viewReplicar, needsProject: true },
   { id: 'dolores', nombre: '3 · Dolores', view: viewPains, needsProject: true },
   { id: 'generador', nombre: '4 · Ofertas y guiones', view: viewGenerator, needsProject: true },
   { id: 'informe', nombre: '5 · Informe', view: viewReport, needsProject: true },

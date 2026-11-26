@@ -150,7 +150,17 @@ Divide el video en tomas: una toma nueva en cada corte, cambio de plano, cambio 
 - "edicion": recursos de edición de esa toma (corte seco, zoom, transición, efecto, flecha, círculo, sticker, emoji, cambio de velocidad, pantalla dividida…).
 - "audio": "voz", "música", "efecto de sonido" o combinación, y cómo suena.
 - "voz": lo que se dice en esa toma, literal.
+- "funcion_narrativa": qué papel cumple en la historia (por ejemplo: "gancho", "contexto", "tensión", "escalada", "giro", "remate", "reacción", "loop", "llamado a la acción").
+- "por_que_funciona": por qué esta toma retiene al espectador, basado en lo que se ve y se oye (timing, sorpresa, identificación, contraste…).
 Además, en "global":
+- "tipo_contenido": "entretenimiento", "educativo", "venta", "storytelling", "tendencia" o combinación.
+- "premisa": la situación o idea central en una frase.
+- "estructura": la secuencia de la historia en pasos cortos separados por "→" (por ejemplo: "situación cotidiana → expectativa → giro absurdo → reacción").
+- "giro": cuál es la sorpresa o el remate, o "".
+- "emocion": la emoción principal que provoca (risa, identificación, sorpresa, nostalgia, tensión, ternura…).
+- "por_que_funciona": lista de 3 a 6 razones concretas por las que el video retiene y se comparte.
+- "loop": si el final conecta con el inicio para que se vea otra vez, cómo; o "".
+- "audio_tendencia": si usa un audio, canción o sonido de tendencia, cuál; o "".
 - "formato": cómo está hecho el reel en una frase (por ejemplo: "persona a cámara que alterna con grabación de pantalla").
 - "subtitulos": estilo de subtítulos (posición, tamaño, color, palabra a palabra o por frases) o "" si no hay.
 - "musica": música de fondo o "".
@@ -195,5 +205,40 @@ TAREA: escribe MI VERSIÓN de este reel.
 6. La última toma lleva el llamado a la acción hacia mi servicio (función CTA). Si el original tenía un CTA, usa el mismo formato.
 Para cada toma devuelve: "toma" (el id), "que_grabas" (qué grabo yo: mismo plano, con mis elementos), "edicion" (qué edición aplico, concreta), "texto_hablado", "texto_pantalla", "funcion" (uno de: ${Object.keys(TAXONOMY).join(', ')}), "que_cambia" (qué adapté respecto al original).
 Devuelve: {"filas": [{…}], "caption": "…", "actualizaciones": [{"original": "…", "actual": "…", "motivo": "…", "verificar": true}], "lista_de_grabacion": ["toma o recurso que debo grabar o preparar"], "que_ensena": "qué enseña mi versión en una frase"}`,
+  };
+}
+
+/**
+ * 3 réplicas fieles al formato (una fila por toma del original) + 2 variaciones.
+ * Con "gancho" activado, cada opción termina conectando con el objetivo del usuario.
+ */
+export function promptReplicas(project, red, reel, tomas, visual, opciones) {
+  const filas = tomas.map((t) => `${t.id} | ${t.t_inicio_s}–${t.t_fin_s} s | ${t.funcion_narrativa || '—'} | plano: ${t.plano || '—'} | pasa: ${t.que_se_ve || '—'} | texto en pantalla: "${t.texto_en_pantalla || ''}" | edición: ${t.edicion || '—'} | audio: ${t.audio || '—'} | dice: "${t.dice || ''}"`).join('\n');
+  const v = visual || {};
+  const gancho = opciones.gancho
+    ? `MODO GANCHO ACTIVADO: el video funciona como gancho de atención y al final se conecta con esto: "${opciones.objetivo}". Cada opción incluye "cta": una toma final (o un remate en la última toma) que une la situación del video con ese objetivo de forma natural (sin cortar el tono) y pide una acción concreta (comentar una palabra, escribir por mensaje, link en la bio, guardar…).`
+    : 'Sin modo gancho: no añadas venta. Cada opción puede cerrar con una invitación a seguir, comentar o compartir, igual que el original; si no la necesita, "cta" es null.';
+  return {
+    system: `Eres guionista de reels de entretenimiento. Replicas formatos virales con situaciones nuevas, sin copiar chistes ni frases. ${REGLAS}`,
+    user: `VIDEO ORIGINAL (${reel.views ? `${reel.views} reproducciones` : 'reproducciones no disponibles'}):
+Tipo: ${v.tipo_contenido || '—'}. Formato: ${v.formato || '—'}. Premisa: ${v.premisa || '—'}. Estructura: ${v.estructura || '—'}. Giro: ${v.giro || '—'}. Emoción: ${v.emocion || '—'}. Loop: ${v.loop || 'no'}. Audio: ${v.audio_tendencia || v.musica || '—'}. Subtítulos: ${v.subtitulos || 'no'}. Ritmo: ${v.cortes_por_10s ?? '—'} cortes cada 10 s.
+Por qué funciona: ${(v.por_que_funciona || []).join('; ') || '—'}
+Tomas:
+${filas}
+
+CREADOR QUE LO VA A REPLICAR:
+- Tema: ${project.tema}
+- Lo que ofrece: ${project.nicho_usuario || 'no indicado'}
+- Su audiencia: ${project.audiencia || 'no indicada'}
+- Red: ${red.nombre} (caption de ${red.limites.captionMax} caracteres como máximo${red.limites.hashtagsMax != null ? `, ${red.limites.hashtagsMax} hashtags como máximo` : ''}).
+${gancho}
+
+TAREA:
+A) 3 RÉPLICAS: mismo formato y misma estructura, toma por toma: una fila por cada toma (${tomas.map((t) => t.id).join(', ')}), en el mismo orden, con la misma duración, el mismo tipo de plano, la misma edición y la misma función en la historia. Cambia la situación: cada réplica cuenta una situación distinta, reconocible para la audiencia del creador, con la misma mecánica (si el original sorprende en la toma 3, la réplica sorprende en la toma 3).
+B) 2 VARIACIONES: mantienen lo que hace funcionar al original (la emoción y el tipo de giro) pero cambian un elemento clave (punto de vista, escenario, personaje, tipo de giro o duración). Explica qué cambia. Tienen sus propias tomas con tiempos.
+No copies chistes ni frases del original (como máximo 4 palabras seguidas iguales).
+Devuelve:
+{"replicas": [{"titulo": "…", "situacion": "…", "filas": [{"toma": "B1", "que_grabas": "…", "que_pasa": "…", "texto_hablado": "…", "texto_pantalla": "…", "edicion": "…"}], "cta": {"que_grabas": "…", "texto_hablado": "…", "texto_pantalla": "…", "duracion_s": 3} o null, "caption": "…"}],
+ "variaciones": [{"titulo": "…", "situacion": "…", "que_cambia": "…", "filas": [{"t_inicio_s": 0, "t_fin_s": 2, "que_grabas": "…", "que_pasa": "…", "texto_hablado": "…", "texto_pantalla": "…", "edicion": "…"}], "cta": … o null, "caption": "…"}]}`,
   };
 }

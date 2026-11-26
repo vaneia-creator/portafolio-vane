@@ -222,7 +222,8 @@ export function buildVisual(json, durS) {
     if (t.a < 0 || t.a >= lim || b - a < 0.2 || t.a < prev - 0.5) { descartadas++; continue; }
     prev = b;
     tomas.push({ id: `B${tomas.length + 1}`, t_inicio_s: r1(a), t_fin_s: r1(b), plano: txt(t.plano), que_se_ve: txt(t.que_se_ve),
-      texto_en_pantalla: txt(t.texto_en_pantalla), edicion: txt(t.edicion), audio: txt(t.audio), voz: txt(t.voz) });
+      texto_en_pantalla: txt(t.texto_en_pantalla), edicion: txt(t.edicion), audio: txt(t.audio), voz: txt(t.voz),
+      funcion_narrativa: txt(t.funcion_narrativa), por_que_funciona: txt(t.por_que_funciona) });
     if (tomas.length >= 40) break;
   }
   const g = json?.global || {};
@@ -231,6 +232,10 @@ export function buildVisual(json, durS) {
     tomas, descartadas,
     formato: txt(g.formato), subtitulos: txt(g.subtitulos), musica: txt(g.musica), gancho_visual: txt(g.gancho_visual),
     que_ensena: txt(g.que_ensena), llamado_accion: txt(g.llamado_accion),
+    tipo_contenido: txt(g.tipo_contenido), premisa: txt(g.premisa), estructura: txt(g.estructura), giro: txt(g.giro), emocion: txt(g.emocion),
+    loop: txt(g.loop), audio_tendencia: txt(g.audio_tendencia),
+    por_que_funciona: (Array.isArray(g.por_que_funciona) ? g.por_que_funciona : []).map(txt).filter(Boolean).slice(0, 8),
+    desglose_v: 2,
     herramientas: (Array.isArray(g.herramientas_mencionadas) ? g.herramientas_mencionadas : [])
       .map((x) => ({ nombre: txt(x?.nombre), para_que: txt(x?.para_que) })).filter((x) => x.nombre).slice(0, 15),
     cortes_por_10s: fin ? r1((tomas.length / fin) * 10) : null,
@@ -271,4 +276,73 @@ export function validateEspejo(json, tomas, red, fuentesTexto) {
   const dur = tomas.length ? tomas[tomas.length - 1].t_fin_s : 0;
   if (dur > lim.duracionMaxS) problemas.push({ nivel: 'aviso', msg: `El original dura ${dur} s y ${red.nombre} admite ${lim.duracionMaxS} s.` });
   return { filas, caption, hashtags: tags.length, duracion_s: dur, problemas, ok: !problemas.some((p) => p.nivel === 'error') };
+}
+
+function filaLibre(f) {
+  return { que_grabas: txt(f?.que_grabas), que_pasa: txt(f?.que_pasa), texto_hablado: txt(f?.texto_hablado), texto_pantalla: txt(f?.texto_pantalla), edicion: txt(f?.edicion) };
+}
+function revisarTexto(filas, fuentes, etiqueta, problemas) {
+  for (const f of filas) for (const src of fuentes) {
+    const c = sharesRun(f.texto_hablado, src, 6) || sharesRun(f.texto_pantalla, src, 6);
+    if (c) { problemas.push({ nivel: 'error', msg: `${etiqueta}: copia una frase del original ("${c}").` }); return; }
+  }
+}
+function revisarCta(cta, gancho, etiqueta, problemas) {
+  const c = cta && typeof cta === 'object' ? { ...filaLibre(cta), duracion_s: Number(cta.duracion_s) > 0 ? Math.min(Number(cta.duracion_s), 15) : null } : null;
+  if (gancho && !(c && (c.texto_hablado || c.texto_pantalla))) problemas.push({ nivel: 'error', msg: `${etiqueta}: falta el cierre que conecta con tu objetivo.` });
+  return c && (c.texto_hablado || c.texto_pantalla || c.que_grabas) ? c : null;
+}
+function revisarCaption(caption, red, etiqueta, problemas) {
+  const lim = red.limites;
+  if (caption.length > lim.captionMax) problemas.push({ nivel: 'error', msg: `${etiqueta}: caption de ${caption.length} caracteres (máximo ${lim.captionMax}).` });
+  const tags = caption.match(HASHTAG_RE) || [];
+  if (lim.hashtagsMax != null && tags.length > lim.hashtagsMax) problemas.push({ nivel: 'error', msg: `${etiqueta}: ${tags.length} hashtags (máximo ${lim.hashtagsMax}).` });
+}
+
+/** Valida las 3 réplicas (una fila por toma del original) y las 2 variaciones (tomas propias con tiempos). */
+export function validateReplicas(json, tomas, red, fuentesTexto, gancho) {
+  const fuentes = fuentesTexto.filter(Boolean);
+  const opciones = [];
+  const reps = (Array.isArray(json?.replicas) ? json.replicas : []).slice(0, 3);
+  reps.forEach((r, i) => {
+    const etiqueta = `Réplica ${i + 1}`;
+    const problemas = [];
+    const porId = new Map((Array.isArray(r?.filas) ? r.filas : []).map((f) => [String(f?.toma || '').trim().toUpperCase(), f]));
+    const filas = [];
+    for (const t of tomas) {
+      const f = porId.get(t.id);
+      if (!f) { problemas.push({ nivel: 'error', msg: `${etiqueta}: falta la toma ${t.id}.` }); continue; }
+      filas.push({ toma: t.id, t_inicio_s: t.t_inicio_s, t_fin_s: t.t_fin_s, original: t, ...filaLibre(f) });
+    }
+    revisarTexto(filas, fuentes, etiqueta, problemas);
+    const cta = revisarCta(r?.cta, gancho, etiqueta, problemas);
+    const caption = txt(r?.caption);
+    revisarCaption(caption, red, etiqueta, problemas);
+    const h = hedges(filas.map((f) => `${f.texto_hablado} ${f.texto_pantalla}`).join(' '));
+    if (h.length) problemas.push({ nivel: 'aviso', msg: `${etiqueta}: lenguaje dubitativo (${h.join(', ')}).` });
+    opciones.push({ tipo: 'replica', titulo: txt(r?.titulo) || etiqueta, situacion: txt(r?.situacion), que_cambia: '', filas, cta, caption, problemas, ok: !problemas.some((p) => p.nivel === 'error') });
+  });
+  if (reps.length < 3) opciones.push({ tipo: 'replica', titulo: 'Faltan réplicas', situacion: '', que_cambia: '', filas: [], cta: null, caption: '', problemas: [{ nivel: 'error', msg: `Se pidieron 3 réplicas y llegaron ${reps.length}.` }], ok: false });
+  const vars = (Array.isArray(json?.variaciones) ? json.variaciones : []).slice(0, 2);
+  vars.forEach((r, i) => {
+    const etiqueta = `Variación ${i + 1}`;
+    const problemas = [];
+    let prev = 0;
+    const filas = (Array.isArray(r?.filas) ? r.filas : []).map((f) => ({ t_inicio_s: Number(f?.t_inicio_s), t_fin_s: Number(f?.t_fin_s), ...filaLibre(f) }))
+      .filter((f) => {
+        const ok = Number.isFinite(f.t_inicio_s) && Number.isFinite(f.t_fin_s) && f.t_fin_s > f.t_inicio_s && f.t_inicio_s >= prev - 0.5;
+        if (ok) prev = f.t_fin_s;
+        return ok;
+      }).slice(0, 20);
+    if (filas.length < 2) problemas.push({ nivel: 'error', msg: `${etiqueta}: no tiene tomas con tiempos válidos.` });
+    const dur = filas.length ? filas[filas.length - 1].t_fin_s : 0;
+    if (dur > red.limites.duracionMaxS) problemas.push({ nivel: 'error', msg: `${etiqueta}: dura ${dur} s (máximo ${red.limites.duracionMaxS} s en ${red.nombre}).` });
+    revisarTexto(filas, fuentes, etiqueta, problemas);
+    const cta = revisarCta(r?.cta, gancho, etiqueta, problemas);
+    const caption = txt(r?.caption);
+    revisarCaption(caption, red, etiqueta, problemas);
+    opciones.push({ tipo: 'variacion', titulo: txt(r?.titulo) || etiqueta, situacion: txt(r?.situacion), que_cambia: txt(r?.que_cambia), filas, cta, caption, problemas, ok: !problemas.some((p) => p.nivel === 'error') });
+  });
+  if (vars.length < 2) opciones.push({ tipo: 'variacion', titulo: 'Faltan variaciones', situacion: '', que_cambia: '', filas: [], cta: null, caption: '', problemas: [{ nivel: 'error', msg: `Se pidieron 2 variaciones y llegaron ${vars.length}.` }], ok: false });
+  return opciones;
 }
