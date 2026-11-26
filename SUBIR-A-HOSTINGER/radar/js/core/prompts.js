@@ -242,3 +242,38 @@ Devuelve:
  "variaciones": [{"titulo": "…", "situacion": "…", "que_cambia": "…", "filas": [{"t_inicio_s": 0, "t_fin_s": 2, "que_grabas": "…", "que_pasa": "…", "texto_hablado": "…", "texto_pantalla": "…", "edicion": "…"}], "cta": … o null, "caption": "…"}]}`,
   };
 }
+
+/**
+ * Desglosar y replicar (independiente de los proyectos): guía para recrear el video EXACTO
+ * + variaciones del mismo formato. No usa tema, servicio ni audiencia de ningún proyecto.
+ */
+export function promptReplicaExacta(red, reel, tomas, visual, opciones) {
+  const filas = tomas.map((t) => `${t.id} | ${t.t_inicio_s}–${t.t_fin_s} s | ${t.funcion_narrativa || '—'} | plano: ${t.plano || '—'} | pasa: ${t.que_se_ve || '—'} | texto en pantalla: "${t.texto_en_pantalla || ''}" | edición: ${t.edicion || '—'} | audio: ${t.audio || '—'} | dice: "${t.dice || ''}"`).join('\n');
+  const v = visual || {};
+  const gancho = opciones.gancho
+    ? `CIERRE CON GANCHO: además del video, la réplica y cada variación terminan con un cierre corto que conecta con esto: "${opciones.objetivo}", sin romper el tono, y pide una acción concreta. Va en "cta".`
+    : 'Sin cierre comercial: "cta" es null.';
+  return {
+    system: `Eres productor y editor de video corto. Explicas cómo recrear un video exactamente igual y propones variaciones del mismo formato. ${REGLAS}`,
+    user: `VIDEO ORIGINAL (${reel.views ? `${reel.views} reproducciones` : 'reproducciones no disponibles'}):
+Tipo: ${v.tipo_contenido || '—'}. Formato: ${v.formato || '—'}. Premisa: ${v.premisa || '—'}. Estructura: ${v.estructura || '—'}. Giro: ${v.giro || '—'}. Emoción: ${v.emocion || '—'}. Loop: ${v.loop || 'no'}. Audio: ${v.audio_tendencia || v.musica || '—'}. Subtítulos: ${v.subtitulos || 'no'}. Ritmo: ${v.cortes_por_10s ?? '—'} cortes cada 10 s.
+Herramientas, juegos o apps que aparecen: ${(v.herramientas || []).map((x) => x.nombre).join(', ') || 'ninguna identificada'}.
+Por qué funciona: ${(v.por_que_funciona || []).join('; ') || '—'}
+Caption original: """${(reel.caption || '').slice(0, 300)}"""
+Tomas:
+${filas}
+
+Se publicará en ${red.nombre}.
+${gancho}
+
+TAREA 1 · RÉPLICA EXACTA: explica cómo recrear ESTE MISMO video, igual al original: mismo contenido, mismas tomas, mismos tiempos, misma edición. Para cada toma (${tomas.map((t) => t.id).join(', ')}), en orden:
+- "que_grabas": qué grabar o capturar exactamente para conseguir esa toma (encuadre, ángulo, acción, y si es un videojuego o una app: qué escena, modo, cámara o momento capturar).
+- "como_editar": cómo editarla para que quede igual (corte, zoom, velocidad, efecto, sonido, texto, tipografía, posición).
+- "consejo": el detalle que más importa para que funcione igual (timing, expresión, sonido exacto…).
+Además: "resumen" (el video en una frase), "necesitas" (lista de lo necesario: apps, juego, editor, sonido, accesorios) y "caption" para ${red.nombre}.
+TAREA 2 · ${opciones.variaciones} VARIACIONES que pueden funcionar: mismo formato y misma mecánica que hacen funcionar al original, cambiando un elemento (situación, personaje, escenario, punto de vista, tipo de giro o duración). Para cada una: "titulo", "idea", "que_cambia", "por_que_puede_funcionar" (basado en lo que hace funcionar al original) y sus tomas con tiempos.
+Devuelve:
+{"replica": {"resumen": "…", "necesitas": ["…"], "filas": [{"toma": "B1", "que_grabas": "…", "como_editar": "…", "consejo": "…"}], "cta": … o null, "caption": "…"},
+ "variaciones": [{"titulo": "…", "idea": "…", "que_cambia": "…", "por_que_puede_funcionar": "…", "filas": [{"t_inicio_s": 0, "t_fin_s": 2, "que_grabas": "…", "que_pasa": "…", "texto_hablado": "…", "texto_pantalla": "…", "edicion": "…"}], "cta": {"que_grabas": "…", "texto_hablado": "…", "texto_pantalla": "…", "duracion_s": 3} o null, "caption": "…"}]}`,
+  };
+}

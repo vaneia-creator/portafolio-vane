@@ -2,7 +2,7 @@
 
 import { h, btn, input, fmt, table, link, empty, download, toCSV } from './dom.js';
 import { db } from '../services/store.js';
-import { renderOutput, textoReplicas } from './view-generator.js';
+import { renderOutput, textoReplicas, textoReplicaExacta } from './view-generator.js';
 import { NETWORKS } from '../core/config.js';
 
 export async function viewLibrary(app) {
@@ -10,6 +10,7 @@ export async function viewLibrary(app) {
     db.all('projects'), db.all('creators'), db.all('reels'), db.all('transcripts'), db.all('outputs'), db.keys('videos'),
   ]);
   const proj = new Map(projects.map((p) => [p.id, p]));
+  proj.set('estudio', { id: 'estudio', tema: 'Desglosar y replicar (aparte)' });
   const cre = new Map(creators.map((c) => [c.id, c]));
   const tr = new Map(trans.map((t) => [t.reel_id, t]));
   const conVideo = new Set(videoIds);
@@ -44,7 +45,9 @@ export async function viewLibrary(app) {
   const orden = h('select', { 'aria-label': 'Orden' }, [['vistas', 'Más vistas'], ['ratio', 'Más vistas por seguidor'], ['fecha', 'Más recientes']].map(([k, n]) => h('option', { value: k, selected: st.orden === k }, n)));
   orden.addEventListener('change', () => { st.orden = orden.value; app.render(); });
 
-  const abrir = async (f) => { await app.setProject(f.r.project_id); app.state.reelId = f.r.id; await app.go('reels'); document.getElementById('reelDetail')?.scrollIntoView({ behavior: 'smooth' }); };
+  const abrir = async (f) => {
+    if (f.r.project_id === 'estudio') { (app.rep ||= {}).reelId = f.r.id; await app.go('replicar'); return; }
+    await app.setProject(f.r.project_id); app.state.reelId = f.r.id; await app.go('reels'); document.getElementById('reelDetail')?.scrollIntoView({ behavior: 'smooth' }); };
   const csvCols = [
     { h: 'proyecto', v: (f) => f.p?.tema }, { h: 'url', v: (f) => f.r.url }, { h: 'cuenta', v: (f) => f.c?.handle }, { h: 'publicado', v: (f) => f.r.posted_at },
     { h: 'vistas', v: (f) => f.r.views }, { h: 'likes', v: (f) => f.r.likes }, { h: 'comentarios', v: (f) => f.r.comments }, { h: 'seguidores', v: (f) => f.c?.followers },
@@ -72,7 +75,7 @@ export async function viewLibrary(app) {
     seccionGuiones(app, outputs, proj, reels)];
 }
 
-const TIPO = { replicas: '3 réplicas + 2 variaciones', espejo: 'Mi versión de un reel', guion: 'Guion desde un dolor', servicio: 'Oferta · servicio', infoproducto: 'Oferta · infoproducto' };
+const TIPO = { replica_exacta: 'Réplica exacta + variaciones', replicas: '3 réplicas + 2 variaciones', espejo: 'Mi versión de un reel', guion: 'Guion desde un dolor', servicio: 'Oferta · servicio', infoproducto: 'Oferta · infoproducto' };
 
 /** Todos los guiones, versiones y ofertas generados, de todos los proyectos. */
 function seccionGuiones(app, outputs, proj, reels) {
@@ -82,6 +85,7 @@ function seccionGuiones(app, outputs, proj, reels) {
   const reelDe = new Map(reels.map((r) => [r.id, r]));
   const textoPlano = (o) => {
     const c = o.contenido_json;
+    if (o.tipo === 'replica_exacta') return textoReplicaExacta(o);
     if (o.tipo === 'replicas') return textoReplicas(o);
     if (o.tipo === 'espejo') return [`${TIPO.espejo} · ${NETWORKS[o.red]?.nombre} · ${c.reel_url}`, c.que_ensena, ...c.filas.map((f) => `${f.toma} (${f.t_inicio_s}–${f.t_fin_s} s) | Grabas: ${f.que_grabas} | Edición: ${f.edicion} | Dices: ${f.texto_hablado} | Pantalla: ${f.texto_pantalla}`), `Caption: ${c.caption}`].filter(Boolean).join('\n');
     if (o.tipo === 'guion') return [`${TIPO.guion} · ${NETWORKS[o.red]?.nombre} · ${c.cluster}`, ...c.filas.map((f) => `${f.t_inicio_s}–${f.t_fin_s} s | ${f.texto_hablado} | Pantalla: ${f.texto_pantalla || ''} | Visual: ${f.indicacion_visual || ''}`), `Caption: ${c.caption}`].join('\n');
@@ -95,7 +99,7 @@ function seccionGuiones(app, outputs, proj, reels) {
       { h: 'Fecha', v: (o) => fmt.fechaHora(o.creado) },
       { h: 'Tipo', v: (o) => `${TIPO[o.tipo] || o.tipo}${o.red ? ` · ${NETWORKS[o.red]?.nombre}` : ''}` },
       { h: 'Proyecto', wrap: true, v: (o) => proj.get(o.project_id)?.tema || '—' },
-      { h: 'Sobre', wrap: true, v: (o) => (o.tipo === 'espejo' || o.tipo === 'replicas' ? (reelDe.get(o.reel_id)?.caption || o.contenido_json.reel_url || '').slice(0, 70) : o.contenido_json.cluster || '—') },
+      { h: 'Sobre', wrap: true, v: (o) => (o.tipo === 'espejo' || o.tipo === 'replicas' || o.tipo === 'replica_exacta' ? (reelDe.get(o.reel_id)?.caption || o.contenido_json.reel_url || '').slice(0, 70) : o.contenido_json.cluster || '—') },
       { h: '', v: (o) => btn(st.salida === o.id ? 'Cerrar' : 'Ver', () => { st.salida = st.salida === o.id ? null : o.id; app.render(); }, 'small alt') },
     ], lista) : empty('Aún no has generado guiones ni ofertas.'),
     abierto ? renderOutput(abierto) : null);

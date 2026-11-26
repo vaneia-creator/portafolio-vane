@@ -346,3 +346,38 @@ export function validateReplicas(json, tomas, red, fuentesTexto, gancho) {
   if (vars.length < 2) opciones.push({ tipo: 'variacion', titulo: 'Faltan variaciones', situacion: '', que_cambia: '', filas: [], cta: null, caption: '', problemas: [{ nivel: 'error', msg: `Se pidieron 2 variaciones y llegaron ${vars.length}.` }], ok: false });
   return opciones;
 }
+
+/**
+ * Réplica exacta: una fila por toma del original; el texto en pantalla y lo que se dice salen del original (código),
+ * el modelo solo explica cómo grabar y editar cada toma. Variaciones: tomas propias con tiempos válidos.
+ */
+export function validateReplicaExacta(json, tomas, red, gancho, nVar) {
+  const problemas = [];
+  const r = json?.replica || {};
+  const porId = new Map((Array.isArray(r.filas) ? r.filas : []).map((f) => [String(f?.toma || '').trim().toUpperCase(), f]));
+  const filas = tomas.map((t) => {
+    const f = porId.get(t.id);
+    if (!f) problemas.push({ nivel: 'aviso', msg: `Réplica: la IA no explicó cómo grabar la toma ${t.id}; se muestra solo lo que hay en el original.` });
+    return { toma: t.id, t_inicio_s: t.t_inicio_s, t_fin_s: t.t_fin_s, original: t, que_grabas: txt(f?.que_grabas), como_editar: txt(f?.como_editar), consejo: txt(f?.consejo) };
+  });
+  const cta = revisarCta(r.cta, gancho, 'Réplica', problemas);
+  const caption = txt(r.caption);
+  revisarCaption(caption, red, 'Réplica', problemas);
+  const replica = { resumen: txt(r.resumen), necesitas: (Array.isArray(r.necesitas) ? r.necesitas : []).map(String).map((x) => x.trim()).filter(Boolean).slice(0, 15), filas, cta, caption, problemas, ok: !problemas.some((p) => p.nivel === 'error') };
+  const variaciones = (Array.isArray(json?.variaciones) ? json.variaciones : []).slice(0, nVar).map((x, i) => {
+    const etiqueta = `Variación ${i + 1}`;
+    const pr = [];
+    let prev = 0;
+    const fv = (Array.isArray(x?.filas) ? x.filas : []).map((f) => ({ t_inicio_s: Number(f?.t_inicio_s), t_fin_s: Number(f?.t_fin_s), ...filaLibre(f) }))
+      .filter((f) => { const ok = Number.isFinite(f.t_inicio_s) && Number.isFinite(f.t_fin_s) && f.t_fin_s > f.t_inicio_s && f.t_inicio_s >= prev - 0.5; if (ok) prev = f.t_fin_s; return ok; }).slice(0, 20);
+    if (fv.length < 2) pr.push({ nivel: 'error', msg: `${etiqueta}: no tiene tomas con tiempos válidos.` });
+    const dur = fv.length ? fv[fv.length - 1].t_fin_s : 0;
+    if (dur > red.limites.duracionMaxS) pr.push({ nivel: 'error', msg: `${etiqueta}: dura ${dur} s (máximo ${red.limites.duracionMaxS} s en ${red.nombre}).` });
+    const c = revisarCta(x?.cta, gancho, etiqueta, pr);
+    const cap = txt(x?.caption);
+    revisarCaption(cap, red, etiqueta, pr);
+    return { titulo: txt(x?.titulo) || etiqueta, idea: txt(x?.idea), que_cambia: txt(x?.que_cambia), por_que: txt(x?.por_que_puede_funcionar), filas: fv, cta: c, caption: cap, problemas: pr, ok: !pr.some((p) => p.nivel === 'error') };
+  });
+  const faltan = nVar - variaciones.length;
+  return { replica, variaciones, faltan_variaciones: Math.max(0, faltan) };
+}

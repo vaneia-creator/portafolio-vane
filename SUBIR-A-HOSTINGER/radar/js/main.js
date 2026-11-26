@@ -15,7 +15,7 @@ import { descargarCopia } from './ui/view-config.js';
 const TABS = [
   { id: 'proyecto', nombre: '1 · Proyecto', view: viewProject },
   { id: 'reels', nombre: '2 · Reels virales', view: viewReels, needsProject: true },
-  { id: 'replicar', nombre: 'Desglosar y replicar', view: viewReplicar, needsProject: true },
+  { id: 'replicar', nombre: 'Desglosar y replicar', view: viewReplicar },
   { id: 'dolores', nombre: '3 · Dolores', view: viewPains, needsProject: true },
   { id: 'generador', nombre: '4 · Ofertas y guiones', view: viewGenerator, needsProject: true },
   { id: 'informe', nombre: '5 · Informe', view: viewReport, needsProject: true },
@@ -87,6 +87,7 @@ export const app = {
       ...projects.map((p) => h('option', { value: p.id, selected: p.id === app.project?.id }, p.tema)),
     );
     const tab = TABS.find((t) => t.id === app.tab) || TABS[0];
+    sel.parentElement.style.visibility = tab.id === 'replicar' ? 'hidden' : ''; // esa sección va aparte de los proyectos
     $('tabs').replaceChildren(...TABS.map((t) => h('button', { type: 'button', 'aria-current': t.id === tab.id ? 'page' : null, onclick: () => app.go(t.id) }, t.nombre)));
     const view = $('view');
     let nodes;

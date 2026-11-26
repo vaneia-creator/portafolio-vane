@@ -150,6 +150,14 @@ await page.route('https://api.groq.com/openai/v1/chat/completions', (route) => {
     out = { filas: ids.map((id, k) => ({ toma: id, que_grabas: k === 1 ? 'Grabación de pantalla de mi panel de bots' : 'Primer plano a cámara', edicion: 'Corte seco y subtítulos palabra a palabra', texto_hablado: k === ids.length - 1 ? 'Escríbeme BOT y te monto el tuyo' : k === 1 ? 'Así contesta tu bot mientras duermes' : 'Si tu negocio responde tarde, pierdes ventas', texto_pantalla: k === 1 ? 'BOT 24/7' : '', funcion: k === ids.length - 1 ? 'CTA' : k === 1 ? 'ESP' : 'DOL', que_cambia: 'Herramienta y beneficio de mi servicio' })),
       caption: 'Tu negocio vende mientras duermes #ia #whatsapp', actualizaciones: [{ original: 'Herramienta Vieja 1.0', actual: 'Herramienta Nueva 3', motivo: 'la anterior se retiró', verificar: true }], lista_de_grabacion: ['Grabar pantalla del panel'], que_ensena: 'Cómo responde un bot de WhatsApp' };
   }
+  else if (u.includes('RÉPLICA EXACTA')) {
+    assert.ok(!/Conseguir clientes|Creo bots|Coaches de salud/.test(u), 'la réplica no usa nada del proyecto');
+    const ids = [...u.matchAll(/^(B\d+) \| /gm)].map((x) => x[1]);
+    const gancho = u.includes('CIERRE CON GANCHO');
+    const cta = gancho ? { que_grabas: 'Primer plano', texto_hablado: 'Sígueme para la parte 2', texto_pantalla: 'Parte 2 →', duracion_s: 2 } : null;
+    const vari = (n) => ({ titulo: `Variación ${n}: versión policía`, idea: 'Contarlo desde el policía', que_cambia: 'Punto de vista', por_que_puede_funcionar: 'Mantiene el giro en el segundo 2', filas: [{ t_inicio_s: 0, t_fin_s: 2, que_grabas: 'Cámara del coche', texto_hablado: 'Otra vez él' }, { t_inicio_s: 2, t_fin_s: 8, que_grabas: 'Persecución', texto_hablado: 'No puede ser' }], cta, caption: 'POV #gta' });
+    out = { replica: { resumen: 'Persecución en GTA con giro final', necesitas: ['GTA V', 'Editor Rockstar', 'CapCut'], filas: ids.map((id, k) => ({ toma: id, que_grabas: `Modo director, cámara ${k + 1}`, como_editar: 'Corte seco y zoom', consejo: 'El giro justo en el segundo 2' })), cta, caption: 'Esto pasó de verdad #gta' }, variaciones: [vari(1), vari(2), vari(3)] };
+  }
   else if (u.includes('3 RÉPLICAS')) {
     const ids = [...u.matchAll(/^(B\d+) \| /gm)].map((x) => x[1]);
     const gancho = u.includes('MODO GANCHO ACTIVADO'); if (gancho) assert.match(u, /bots de WhatsApp para restaurantes/);
@@ -259,14 +267,14 @@ await run('Traer y desglosar');
 await page.waitForSelector('#desglose table', { timeout: 20000 });
 const dg = await page.locator('#desglose').textContent();
 for (const re of [/entretenimiento/, /Premisa: Pedir algo y que salga todo mal/, /Estructura: expectativa → malentendido → reacción exagerada/, /Giro o remate: El barista/, /Situación que todos vivimos/, /Promete un error que el espectador/, /Loop: La última frase/]) assert.match(dg, re, (await lastLog()));
-await page.check('text=Usar el video como gancho');
-await page.fill('textarea[placeholder^="Ej.: mi servicio de bots"]', 'Mis bots de WhatsApp para restaurantes');
-await run('Crear 3 réplicas + 2 variaciones');
+await page.check('text=Opcional: añadir un cierre');
+await page.fill('textarea[placeholder^="Ej.: que me sigan"]', 'Que me sigan para la parte 2');
+await run('Replicar');
 await page.waitForSelector('#replicas');
 const rp = await page.locator('#replicas').textContent();
-assert.equal(await page.locator('#replicas details').count(), 5);
-for (const re of [/Modo gancho: cada opción termina conectando con «Mis bots de WhatsApp para restaurantes»/, /1\. Réplica: Réplica 1/, /4\. Variación: Variación 1/, /Escríbeme BOT/, /Punto de vista/]) assert.match(rp, re);
-assert.equal(await page.locator('#replicas .pill.bad').count(), 0, 'las 5 opciones pasan la validación');
+for (const re of [/Cómo replicarlo exactamente/, /Persecución en GTA con giro final/, /GTA V/, /«EL ERROR»/, /«Si eres coach y» · voz/, /Modo director, cámara 1/, /El giro justo en el segundo 2/, /Variaciones que pueden funcionar \(3\)/, /Sígueme para la parte 2|Variación 1/]) assert.match(rp, re);
+assert.equal(await page.locator('#replicas details').count(), 3);
+assert.equal(await page.locator('#replicas .pill.bad').count(), 0, 'réplica y variaciones válidas');
 await page.screenshot({ path: `${SHOTS}/replicar.png`, fullPage: true });
 // Subir un video desde el equipo: se guarda y se desglosa sin Apify
 const descAntes = videoDescargas;
@@ -274,7 +282,11 @@ await page.setInputFiles('input[type=file][accept="video/*"] >> nth=0', { name: 
 await page.waitForTimeout(300); await idle();
 await page.waitForSelector('#desglose table');
 assert.match(await page.locator('#desglose').textContent(), /Tu archivo: mi-video\.mp4/); assert.equal(videoDescargas, descAntes, 'un archivo subido no pasa por Apify');
-console.log('OK desglosar y replicar: enlace → desglose paso a paso con formato y por qué funciona → 3 réplicas + 2 variaciones con gancho; también con video subido');
+// Totalmente aparte de los proyectos
+assert.ok(!(await page.locator('#projectSel option').allTextContents()).some((t) => /Desglosar/.test(t)));
+await tab('2 · Reels virales'); await page.waitForSelector('h2:has-text("Opción 1")');
+assert.ok(!(await page.locator('main').textContent()).includes('humor.cuenta'), 'el video desglosado no aparece en el proyecto');
+console.log('OK desglosar y replicar (aparte de los proyectos): desglose paso a paso → réplica exacta toma a toma + 3 variaciones; también con video subido');
 
 await tab('3 · Dolores');
 await run('Buscar dolores automáticamente');
@@ -306,7 +318,7 @@ console.log('OK informe con procedencia');
 await tab('Biblioteca');
 await page.waitForSelector('h2:has-text("Guiones, versiones y ofertas")');
 const lib = await page.locator('main').textContent();
-assert.match(lib, /Con video guardado \(3\)/); assert.match(lib, /3 réplicas \+ 2 variaciones/); assert.match(lib, /Oferta guardada antes|Oferta · servicio/); assert.match(lib, /Mi versión de un reel/);
+assert.match(lib, /Con video guardado \(3\)/); assert.match(lib, /Réplica exacta \+ variaciones/); assert.match(lib, /Desglosar y replicar \(aparte\)/); assert.match(lib, /Oferta guardada antes|Oferta · servicio/); assert.match(lib, /Mi versión de un reel/);
 await page.locator('section.card:has(h2:has-text("Guiones, versiones y ofertas")) tr:has-text("Mi versión de un reel") button:has-text("Ver")').first().click();
 await page.waitForSelector('section.card:has(h2:has-text("Tu versión para"))');
 await page.screenshot({ path: `${SHOTS}/biblioteca.png`, fullPage: true });

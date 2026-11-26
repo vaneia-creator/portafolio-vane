@@ -294,3 +294,16 @@ test('réplicas: 3 fieles al formato toma a toma y 2 variaciones con tiempos; ga
   const sinGancho = validateReplicas({ replicas: [rep(1, null), rep(2, null), rep(3, null)], variaciones: [vari(null), vari(null)] }, v.tomas, NETWORKS.instagram, [], false);
   assert.ok(sinGancho.every((o) => o.ok));
 });
+
+test('réplica exacta: el texto del original lo pone el código; variaciones validadas', async () => {
+  const { validateReplicaExacta } = await import('../SUBIR-A-HOSTINGER/radar/js/core/validate.js');
+  const tomas = [{ id: 'B1', t_inicio_s: 0, t_fin_s: 2, texto_en_pantalla: 'POV: GTA', dice: 'vamos' }, { id: 'B2', t_inicio_s: 2, t_fin_s: 7 }];
+  const vari = { titulo: 'V1', filas: [{ t_inicio_s: 0, t_fin_s: 3, texto_hablado: 'a' }, { t_inicio_s: 3, t_fin_s: 6, texto_hablado: 'b' }] };
+  const r = validateReplicaExacta({ replica: { resumen: 'Persecución en GTA', necesitas: ['GTA V', ' ', 'CapCut'], filas: [{ toma: 'b1', que_grabas: 'Modo director', como_editar: 'zoom', consejo: 'timing' }] }, variaciones: [vari, vari, vari, vari] }, tomas, NETWORKS.instagram, false, 3);
+  assert.deepEqual(r.replica.necesitas, ['GTA V', 'CapCut']);
+  assert.equal(r.replica.filas.length, 2); assert.equal(r.replica.filas[0].original.texto_en_pantalla, 'POV: GTA'); assert.equal(r.replica.filas[0].que_grabas, 'Modo director');
+  assert.match(r.replica.problemas[0].msg, /no explicó cómo grabar la toma B2/); assert.equal(r.replica.ok, true);
+  assert.equal(r.variaciones.length, 3); assert.ok(r.variaciones.every((v) => v.ok)); assert.equal(r.faltan_variaciones, 0);
+  const g = validateReplicaExacta({ replica: { filas: [] }, variaciones: [vari] }, tomas, NETWORKS.instagram, true, 2);
+  assert.equal(g.replica.ok, false); assert.equal(g.variaciones[0].ok, false); assert.equal(g.faltan_variaciones, 1);
+});

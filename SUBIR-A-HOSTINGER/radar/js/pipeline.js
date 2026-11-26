@@ -2,7 +2,7 @@
 
 import { ACTORS, NETWORKS, formulaVersion } from './core/config.js';
 import * as N from './core/normalize.js';
-import { buildAnnotations, verifyPainItems, validateScript, hedges, normText, buildVisual, validateEspejo, wordsInRange, validateReplicas } from './core/validate.js';
+import { buildAnnotations, verifyPainItems, validateScript, hedges, normText, buildVisual, validateEspejo, wordsInRange, validateReplicas, validateReplicaExacta } from './core/validate.js';
 import { rankProject } from './core/virality.js';
 import { scoreClusters, topCitas, trendVerdict } from './core/pains.js';
 import * as P from './core/prompts.js';
@@ -464,6 +464,31 @@ export async function autoPains(project, onLog, { maxLeer = 240 } = {}) {
 }
 
 // ---------- Desglosar y replicar ----------
+/** Espacio aparte para esta sección: no pertenece a ningún proyecto ni usa su tema, servicio o audiencia. */
+export const ESTUDIO = Object.freeze({ id: 'estudio', tema: 'Desglosar y replicar', nicho_usuario: '', audiencia: '' });
+
+/** Guía para recrear el video exacto + variaciones. Totalmente independiente de los proyectos. */
+export async function replicarExacto(reel, { red: redKey, gancho, objetivo, variaciones = 3 }, onLog) {
+  if (gancho && !String(objetivo || '').trim()) throw new Error('Escribe con qué quieres conectar el cierre, o desmarca la opción.');
+  const tr = await desglosar(ESTUDIO, reel, onLog);
+  const anot = (await db.byProject('annotations', ESTUDIO.id)).filter((a) => a.reel_id === reel.id);
+  const tomas = tomasDe(tr, anot);
+  const red = NETWORKS[redKey];
+  onLog(`Escribiendo cómo replicarlo exacto y ${variaciones} variaciones…`);
+  const r = await llmJSON({ ...P.promptReplicaExacta(red, reel, tomas, tr.visual, { gancho, objetivo: String(objetivo || '').trim(), variaciones }), maxTokens: 5000 }, onLog);
+  const v = validateReplicaExacta(r.json, tomas, red, gancho, variaciones);
+  const out = {
+    id: uid('out'), project_id: ESTUDIO.id, tipo: 'replica_exacta', red: redKey, reel_id: reel.id, creado: r.fecha,
+    generado_por: `${r.proveedor} · ${r.modelo}`, formula_version: formulaVersion(getSettings().thresholds),
+    contenido_json: {
+      reel_url: reel.url, reel_nombre: reel.nombre_archivo || null, reel_views: reel.views, gancho: !!gancho, objetivo: gancho ? String(objetivo).trim() : '',
+      formato: tr.visual.formato, estructura: tr.visual.estructura, visual_modelo: tr.visual.modelo, ...v,
+    },
+  };
+  await db.put('outputs', out);
+  return out;
+}
+
 /** Un video subido desde el equipo del usuario: se guarda como un reel más del proyecto. */
 export async function addUploadedVideo(project, file, onLog) {
   if (!/^video\//.test(file.type) && !/\.(mp4|mov|m4v|webm)$/i.test(file.name)) throw new Error('El archivo no es un video (mp4, mov o webm).');

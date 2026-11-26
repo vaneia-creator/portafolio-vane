@@ -3,7 +3,7 @@
 
 import { h, btn, note, fmt, table, link, empty } from './dom.js';
 import { db, getSettings } from '../services/store.js';
-import { addReelsByUrl, addUploadedVideo, desglosar, crearReplicas } from '../pipeline.js';
+import { addReelsByUrl, addUploadedVideo, desglosar, replicarExacto, ESTUDIO } from '../pipeline.js';
 import { NETWORKS } from '../core/config.js';
 import { renderOutput } from './view-generator.js';
 
@@ -36,10 +36,10 @@ export function renderDesglose(v) {
 }
 
 export async function viewReplicar(app) {
-  const p = app.project;
+  const p = ESTUDIO; // sección aparte: no usa ningún proyecto
   const s = getSettings();
   const out = [];
-  const st = (app.state.rep ||= { enlace: '', reelId: null, gancho: false, objetivo: p.nicho_usuario || '', red: p.red_objetivo || 'instagram' });
+  const st = (app.rep ||= { enlace: '', reelId: null, gancho: false, objetivo: '', red: 'instagram', variaciones: 3 });
   const [reels, creators, trans, outputs] = await Promise.all([db.byProject('reels', p.id), db.byProject('creators', p.id), db.byProject('transcripts', p.id), db.byProject('outputs', p.id)]);
   const cre = new Map(creators.map((c) => [c.id, c]));
   const elegibles = reels.filter((r) => r.elegido || trans.some((t) => t.reel_id === r.id)).sort((a, b) => String(b.captured_at).localeCompare(String(a.captured_at)));
@@ -55,7 +55,7 @@ export async function viewReplicar(app) {
   });
   out.push(h('section', { class: 'card' },
     h('h2', {}, 'Desglosar y replicar un video'),
-    h('p', { class: 'hint' }, 'Trae un video que funcionó (ideal para entretenimiento: humor, situaciones, tendencias). La app lo mira toma por toma, te explica por qué funciona y qué formato usa, y te da 3 réplicas con el mismo formato y 2 variaciones. Si quieres, el video se convierte en un gancho que termina conectando con tu servicio, producto u objetivo.'),
+    h('p', { class: 'hint' }, 'Sección aparte: no usa tus proyectos, tu tema ni tu servicio. Trae cualquier video que funcionó (humor, videojuegos, tendencias…). La app lo mira toma por toma, te explica qué formato usa y por qué funciona, te dice cómo replicarlo exactamente igual y te da variaciones que pueden funcionar.'),
     faltan.length ? note('warn', `Faltan las claves de ${faltan.join(', ')} (Configuración).`) : null,
     h('div', { class: 'row' },
       h('div', { class: 'field' }, inp),
@@ -73,7 +73,7 @@ export async function viewReplicar(app) {
         });
       }),
       btn('Subir un video de tu equipo', () => file.click(), 'alt'), file),
-    elegibles.length ? h('div', { class: 'row' }, h('label', { class: 'field' }, h('span', {}, 'O elige uno que ya trajiste'),
+    elegibles.length ? h('div', { class: 'row' }, h('label', { class: 'field' }, h('span', {}, 'O elige uno que ya desglosaste'),
       (() => {
         const sel = h('select', {}, h('option', { value: '' }, '— elige un video —'), elegibles.map((r) => h('option', { value: r.id, selected: st.reelId === r.id }, `${nombreReel(r, cre.get(r.creator_id))}${r.views != null ? ` · ${fmt.n(r.views)} vistas` : ''}${(r.caption || '').trim() ? ` · ${r.caption.trim().slice(0, 40)}` : ''}`)));
         sel.addEventListener('change', () => { st.reelId = sel.value || null; app.render(); });
@@ -99,31 +99,33 @@ export async function viewReplicar(app) {
   des.append(renderDesglose(v));
   out.push(des);
 
-  // --- 3. Opciones ---
+  // --- 3. Réplica exacta + variaciones ---
   const red = h('select', {}, Object.entries(NETWORKS).map(([k, x]) => h('option', { value: k, selected: st.red === k }, x.nombre)));
   red.addEventListener('change', () => { st.red = red.value; });
+  const nVar = h('select', {}, [2, 3, 4, 5].map((n) => h('option', { value: n, selected: st.variaciones === n }, `${n} variaciones`)));
+  nVar.addEventListener('change', () => { st.variaciones = Number(nVar.value); });
   const chk = h('input', { type: 'checkbox', checked: st.gancho });
-  const obj = h('textarea', { placeholder: 'Ej.: mi servicio de bots de WhatsApp para negocios; o: que me escriban "BOT" por mensaje; o: mi curso de IA', style: 'min-height:4rem' }, st.objetivo);
+  const obj = h('textarea', { placeholder: 'Ej.: que me sigan para la parte 2; o: mi servicio de bots de WhatsApp; o: mi curso', style: 'min-height:4rem' }, st.objetivo);
   obj.addEventListener('input', () => { st.objetivo = obj.value; });
-  const cajaObj = h('label', { class: 'field', style: st.gancho ? '' : 'display:none' }, h('span', {}, '¿Con qué servicio, producto u objetivo lo conectas?'), obj);
+  const cajaObj = h('label', { class: 'field', style: st.gancho ? '' : 'display:none' }, h('span', {}, '¿Con qué conectas el cierre?'), obj);
   chk.addEventListener('change', () => { st.gancho = chk.checked; cajaObj.style.display = chk.checked ? '' : 'none'; });
   out.push(h('section', { class: 'card' },
-    h('h2', {}, '3 réplicas + 2 variaciones'),
-    h('p', { class: 'hint' }, 'Réplicas: el mismo formato toma por toma (mismos planos, duración, edición y momento del giro) con una situación nueva. Variaciones: mantienen lo que hace funcionar al original pero cambian un elemento (punto de vista, escenario, personaje o tipo de giro). Nunca copian chistes ni frases.'),
-    h('div', { class: 'row' }, h('label', { class: 'field', style: 'flex:0 1 240px' }, h('span', {}, 'Red'), red)),
-    h('label', { class: 'row', style: 'align-items:center;gap:.5rem' }, chk, h('b', {}, 'Usar el video como gancho y conectarlo en el CTA con mi servicio, producto u objetivo')),
+    h('h2', {}, 'Replicarlo'),
+    h('p', { class: 'hint' }, 'Te da la réplica exacta del video (qué grabar o capturar en cada toma y cómo editarla para que quede igual, con el mismo texto y lo mismo que se dice) y variaciones del mismo formato que pueden funcionar, explicando por qué.'),
+    h('div', { class: 'row' }, h('label', { class: 'field', style: 'flex:0 1 220px' }, h('span', {}, 'Red'), red), h('label', { class: 'field', style: 'flex:0 1 200px' }, h('span', {}, 'Variaciones'), nVar)),
+    h('label', { class: 'row', style: 'align-items:center;gap:.5rem' }, chk, h('span', {}, 'Opcional: añadir un cierre que conecte con un servicio, producto u objetivo')),
     h('div', { class: 'row' }, cajaObj),
-    h('div', { class: 'row' }, btn('Crear 3 réplicas + 2 variaciones', () => {
+    h('div', { class: 'row' }, btn('Replicar', () => {
       if (!s.keys.groq && !s.keys.gemini) { alert('Falta la clave de Groq (Configuración).'); return; }
-      if (st.gancho && !st.objetivo.trim()) { alert('Escribe con qué lo quieres conectar.'); return; }
-      app.run('Crear réplicas', (log) => crearReplicas(p, reel, { red: st.red, gancho: st.gancho, objetivo: st.objetivo }, log))
+      if (st.gancho && !st.objetivo.trim()) { alert('Escribe con qué conectar el cierre, o desmarca la opción.'); return; }
+      app.run('Replicar video', (log) => replicarExacto(reel, { red: st.red, gancho: st.gancho, objetivo: st.objetivo, variaciones: st.variaciones }, log))
         .then(() => document.getElementById('replicas')?.scrollIntoView({ behavior: 'smooth' }));
     }))));
 
-  const mias = outputs.filter((o) => o.tipo === 'replicas' && o.reel_id === reel.id).sort((a, b) => (a.creado < b.creado ? 1 : -1));
+  const mias = outputs.filter((o) => (o.tipo === 'replica_exacta' || o.tipo === 'replicas') && o.reel_id === reel.id).sort((a, b) => (a.creado < b.creado ? 1 : -1));
   if (mias.length) {
     const cont = h('div', { id: 'replicas', style: 'display:grid;gap:1.2rem' });
-    for (const o of mias) cont.append(renderOutput(o, async () => { if (confirm('¿Eliminar estas opciones?')) { await db.del('outputs', o.id); await app.render(); } }));
+    for (const o of mias) cont.append(renderOutput(o, async () => { if (confirm('¿Eliminar esta réplica?')) { await db.del('outputs', o.id); await app.render(); } }));
     out.push(cont);
   }
   return out;

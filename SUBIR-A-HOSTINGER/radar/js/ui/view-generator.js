@@ -89,7 +89,66 @@ function renderReplicas(o, borrar) {
   return card;
 }
 
+export function textoReplicaExacta(o) {
+  const c = o.contenido_json;
+  const r = c.replica;
+  return [`RÉPLICA EXACTA de ${c.reel_url || c.reel_nombre}`, r.resumen, r.necesitas.length ? `Necesitas: ${r.necesitas.join(', ')}` : '', '',
+    ...r.filas.map((f) => `${f.toma} (${f.t_inicio_s}–${f.t_fin_s} s) | Original: ${[f.original.plano, f.original.que_se_ve].filter(Boolean).join(': ')} | Texto en pantalla: ${f.original.texto_en_pantalla || '—'} | Se dice: ${f.original.dice || f.original.voz || '—'} | Grabas: ${f.que_grabas} | Edición: ${f.como_editar} | Clave: ${f.consejo}`),
+    r.cta ? `CIERRE | Grabas: ${r.cta.que_grabas} | Dices: ${r.cta.texto_hablado} | Pantalla: ${r.cta.texto_pantalla}` : '', `Caption: ${r.caption}`, '',
+    ...c.variaciones.map((v, i) => textoOpcion({ ...v, tipo: 'variacion', situacion: v.idea, que_cambia: `${v.que_cambia}${v.por_que ? ` · Por qué puede funcionar: ${v.por_que}` : ''}` }, i) + '\n')].filter((x) => x !== '').join('\n');
+}
+
+function renderReplicaExacta(o, borrar) {
+  const c = o.contenido_json;
+  const r = c.replica;
+  const red = NETWORKS[o.red];
+  const filas = r.filas.map((f) => ({ ...f }));
+  if (r.cta) { const fin = filas.length ? filas[filas.length - 1].t_fin_s : 0; filas.push({ toma: 'Cierre', t_inicio_s: fin, t_fin_s: r.cta.duracion_s ? Math.round((fin + r.cta.duracion_s) * 10) / 10 : fin, original: null, que_grabas: r.cta.que_grabas, como_editar: '', consejo: '', cta: r.cta }); }
+  const card = h('section', { class: 'card' },
+    h('h2', {}, 'Cómo replicarlo exactamente'),
+    h('p', { class: 'hint' }, 'Basado en ', c.reel_url ? link(c.reel_url, 'este video') : `tu archivo ${c.reel_nombre || ''}`, `${c.reel_views != null ? ` (${fmt.n(c.reel_views)} vistas)` : ''} · ${o.generado_por} · ${fmt.fechaHora(o.creado)} · ${red.nombre}`),
+    r.resumen ? h('p', { style: 'margin-top:.4rem' }, h('b', {}, 'El video: '), r.resumen) : null,
+    r.necesitas.length ? h('div', {}, h('h3', { class: 'sub3' }, 'Lo que necesitas'), h('ul', {}, r.necesitas.map((x) => h('li', {}, x)))) : null,
+    r.problemas.length ? note(r.ok ? 'warn' : 'bad', h('ul', {}, r.problemas.map((x) => h('li', {}, x.msg)))) : null,
+    table([
+      { h: 'Toma', v: (f) => h('span', {}, h('b', {}, f.toma), h('br'), h('span', { class: 'mono' }, `${f.t_inicio_s}–${f.t_fin_s} s`), f.cta ? [h('br'), h('span', { class: 'pill viral' }, 'cierre')] : f.original?.funcion_narrativa ? [h('br'), h('span', { class: 'pill' }, f.original.funcion_narrativa)] : null) },
+      { h: 'En el original', wrap: true, v: (f) => (f.original ? h('span', { class: 'muted' }, [f.original.plano, f.original.que_se_ve].filter(Boolean).join(': ') || '—') : '—') },
+      { h: 'Texto en pantalla', wrap: true, v: (f) => (f.cta ? f.cta.texto_pantalla || '—' : f.original?.texto_en_pantalla ? `«${f.original.texto_en_pantalla}»` : '—') },
+      { h: 'Se dice / se oye', wrap: true, v: (f) => (f.cta ? f.cta.texto_hablado || '—' : [f.original?.dice || f.original?.voz ? `«${f.original.dice || f.original.voz}»` : null, f.original?.audio].filter(Boolean).join(' · ') || '—') },
+      { h: 'Qué grabas', wrap: true, v: (f) => f.que_grabas || '—' },
+      { h: 'Cómo editar', wrap: true, v: (f) => f.como_editar || f.original?.edicion || '—' },
+      { h: 'Clave', wrap: true, v: (f) => f.consejo || '—' },
+    ], filas),
+    r.caption ? h('p', { class: 'hint', style: 'white-space:pre-wrap' }, h('b', {}, 'Caption: '), r.caption) : null,
+    h('h3', { class: 'sub3' }, `Variaciones que pueden funcionar (${c.variaciones.length})`),
+    c.faltan_variaciones ? note('warn', `Llegaron ${c.variaciones.length} de las variaciones pedidas.`) : null);
+  c.variaciones.forEach((v, i) => {
+    const fv = v.filas.map((f) => ({ ...f }));
+    if (v.cta) { const fin = fv.length ? fv[fv.length - 1].t_fin_s : 0; fv.push({ t_inicio_s: fin, t_fin_s: v.cta.duracion_s ? Math.round((fin + v.cta.duracion_s) * 10) / 10 : fin, ...v.cta, que_pasa: 'Cierre', esCta: true }); }
+    card.append(h('details', {},
+      h('summary', {}, `${i + 1}. ${v.titulo} `, h('span', { class: `pill ${v.ok ? 'ok' : 'bad'}` }, v.ok ? 'lista' : 'revisar')),
+      v.idea ? h('p', { style: 'margin-top:.4rem' }, h('b', {}, 'Idea: '), v.idea) : null,
+      v.que_cambia ? h('p', { class: 'hint' }, h('b', {}, 'Qué cambia: '), v.que_cambia) : null,
+      v.por_que ? h('p', { class: 'hint' }, h('b', {}, 'Por qué puede funcionar: '), v.por_que) : null,
+      v.problemas.length ? note(v.ok ? 'warn' : 'bad', h('ul', {}, v.problemas.map((x) => h('li', {}, x.msg)))) : null,
+      fv.length ? table([
+        { h: 'Tiempo', v: (f) => h('span', {}, h('span', { class: 'mono' }, `${f.t_inicio_s}–${f.t_fin_s} s`), f.esCta ? [h('br'), h('span', { class: 'pill viral' }, 'cierre')] : null) },
+        { h: 'Qué grabas', wrap: true, v: (f) => h('span', {}, f.que_grabas || '—', f.edicion ? [h('br'), h('b', {}, 'Edición: '), f.edicion] : null) },
+        { h: 'Qué pasa', wrap: true, v: (f) => f.que_pasa || '—' },
+        { h: 'Qué se dice', wrap: true, v: (f) => f.texto_hablado || '—' },
+        { h: 'Texto en pantalla', wrap: true, v: (f) => (f.texto_pantalla ? `«${f.texto_pantalla}»` : '—') },
+      ], fv) : null,
+      v.caption ? h('p', { class: 'hint' }, h('b', {}, 'Caption: '), v.caption) : null));
+  });
+  card.append(h('div', { class: 'row noprint' },
+    btn('Copiar todo', async () => { try { await navigator.clipboard.writeText(textoReplicaExacta(o)); alert('Copiado.'); } catch { download('replica.txt', textoReplicaExacta(o), 'text/plain'); } }, 'small alt'),
+    btn('Descargar (.txt)', () => download('replica.txt', textoReplicaExacta(o), 'text/plain'), 'small alt'),
+    borrar ? btn('Eliminar', borrar, 'small danger') : null));
+  return card;
+}
+
 export function renderOutput(o, onDelete) {
+  if (o.tipo === 'replica_exacta') return renderReplicaExacta(o, onDelete);
   if (o.tipo === 'espejo') return renderEspejo(o, onDelete);
   if (o.tipo === 'replicas') return renderReplicas(o, onDelete);
   const c = o.contenido_json;
