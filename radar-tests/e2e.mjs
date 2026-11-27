@@ -149,8 +149,8 @@ await page.route('https://api.groq.com/openai/v1/chat/completions', (route) => {
     out = { idioma_origen: 'inglés', texto_es: 'Si eres coach y publicas cada día pero nadie te escribe, mira esto (traducido).', tomas: ids.map((id) => ({ id, dice_es: `Traducción de ${id}`, pantalla_es: id === 'B1' ? 'EL ERROR (es)' : '' })) };
   }
   else if (u.includes('Escribe un prompt por clip')) {
-    assert.match(u, /Gemini Omni Flash 1\.2/); assert.match(u, /Speaker A/);
-    out = { personajes: [{ nombre: 'Policía', descripcion: 'Uniforme azul, gafas de sol' }], clips: [...u.matchAll(/^CLIP (\d+) /gm)].map(([, n]) => ({ clip: Number(n), prompt: `9:16, ${n}0-second vertical video. Police car chase at night, slow dolly back, eye level. Speaker A: "Otra vez él". Siren and engine sounds.` })), notas: ['Genera cada clip por separado y únelos en CapCut.'] };
+    assert.match(u, /Gemini Omni Flash 1\.2/); assert.match(u, /Speaker A/); assert.match(u, /Escribe TODO el prompt en español/); assert.ok(!/en inglés/.test(u));
+    out = { personajes: [{ nombre: 'Policía', descripcion: 'Uniforme azul, gafas de sol' }], clips: [...u.matchAll(/^CLIP (\d+) /gm)].map(([, n]) => ({ clip: Number(n), prompt: `Video vertical 9:16 de ${n}0 segundos. Persecución policial de noche, dolly lento hacia atrás, a la altura de los ojos. Speaker A: "Otra vez él". Sonido de sirenas y motor.` })), notas: ['Genera cada clip por separado y únelos en CapCut.'] };
   }
   else if (u.includes('Crea una SERIE')) {
     const n = [...u.matchAll(/^EPISODIO (\d+) /gm)].length; assert.match(u, /Promesa: Aprender a vender en 7 días/); assert.match(u, /ecuación de valor/); assert.match(b.messages[0].content, /Hormozi/);
@@ -313,7 +313,7 @@ await page.locator('section.card:has(h2:has-text("Prompts para generar")) select
 await run('Generar prompts');
 await page.waitForSelector('#promptsIA');
 const pia = await page.locator('#promptsIA').textContent();
-for (const re of [/Prompts para Gemini Omni Flash 1\.2/, /Variación 1/, /Clip 1/, /Police car chase/, /Policía: Uniforme azul/, /aicut\.pro/]) assert.match(pia, re);
+for (const re of [/Prompts para Gemini Omni Flash 1\.2/, /Variación 1/, /Clip 1/, /Persecución policial de noche/, /Policía: Uniforme azul/, /aicut\.pro/]) assert.match(pia, re);
 await page.screenshot({ path: `${SHOTS}/replicar.png`, fullPage: true });
 // Elegir un video ya transcrito de un proyecto: no se vuelve a analizar
 const gAntes = geminiCalls;

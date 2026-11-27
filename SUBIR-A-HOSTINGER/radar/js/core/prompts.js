@@ -304,7 +304,7 @@ ${lineas}
 Reglas de ${modelo.nombre}:
 ${modelo.reglas.map((r) => `- ${r}`).join('\n')}
 - Referencias: ${refs > 0 ? `el usuario subirá ${refs} imagen(es) de referencia. ${modelo.referencias}` : 'sin imágenes de referencia: describe a cada personaje igual en todos los clips.'}
-- Formato vertical 9:16. Escribe el prompt en inglés (los modelos responden mejor), pero deja los diálogos en español, entre comillas.
+- Formato vertical 9:16. Escribe TODO el prompt en español (descripción, cámara, audio y diálogos); los diálogos van entre comillas.
 - No pongas en el video el texto de pantalla con faltas: si hay texto en pantalla, escríbelo exacto o indica que se añade en edición.
 Devuelve: {"personajes": [{"nombre": "…", "descripcion": "descripción visual fija para repetir en todos los clips"}], "clips": [{"clip": 1, "prompt": "…"}], "notas": ["consejo corto para generar o montar"]}`,
   };

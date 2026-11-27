@@ -150,7 +150,7 @@ export async function viewReplicar(app) {
     const versiones = exactas.length > 1 ? (() => { const x = h('select', {}, exactas.map((o) => h('option', { value: o.id, selected: o.id === sel.salida }, `Réplica del ${fmt.fechaHora(o.creado)}`))); x.addEventListener('change', () => { sel.salida = x.value; sel.opcion = -1; app.render(); }); return h('label', { class: 'field', style: 'flex:0 1 230px' }, h('span', {}, 'Réplica'), x); })() : null;
     out.push(h('section', { class: 'card' },
       h('h2', {}, 'Prompts para generar el video con IA'),
-      h('p', { class: 'hint' }, 'Confirma qué video quieres (la réplica exacta o una variación) y el modelo. La app agrupa las tomas en clips que el modelo puede generar y escribe un prompt corto por clip, siguiendo las reglas de ese modelo. Las reglas salen de guías publicadas por terceros, no de documentación oficial.'),
+      h('p', { class: 'hint' }, 'Confirma qué video quieres (la réplica exacta o una variación) y el modelo. La app agrupa las tomas en clips que el modelo puede generar y escribe un prompt corto en español por clip, siguiendo las reglas de ese modelo. Las reglas salen de guías publicadas por terceros, no de documentación oficial.'),
       h('div', { class: 'row' }, versiones, h('label', { class: 'field', style: 'flex:1 1 220px' }, h('span', {}, 'Video confirmado'), opc), h('label', { class: 'field', style: 'flex:1 1 220px' }, h('span', {}, 'Modelo'), mod), h('label', { class: 'field', style: 'flex:1 1 200px' }, h('span', {}, 'Referencias'), refs)),
       h('div', { class: 'row' }, btn('Generar prompts', () => {
         if (!s.keys.groq && !s.keys.gemini) { alert('Falta la clave de Groq (Configuración).'); return; }
