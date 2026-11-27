@@ -1,8 +1,8 @@
 // Orquestación de los módulos M0–M3. Cada paso guarda de dónde salió el dato y cuándo.
 
-import { ACTORS, NETWORKS, formulaVersion } from './core/config.js';
+import { ACTORS, NETWORKS, formulaVersion, MODELOS_VIDEO, HORMOZI, DIAS_SEMANA } from './core/config.js';
 import * as N from './core/normalize.js';
-import { buildAnnotations, verifyPainItems, validateScript, hedges, normText, buildVisual, validateEspejo, wordsInRange, validateReplicas, validateReplicaExacta } from './core/validate.js';
+import { buildAnnotations, verifyPainItems, validateScript, hedges, normText, buildVisual, validateEspejo, wordsInRange, validateReplicas, validateReplicaExacta, esEspanol, agruparClips, validatePromptsIA, fechasSerie, validateSerie } from './core/validate.js';
 import { rankProject } from './core/virality.js';
 import { scoreClusters, topCitas, trendVerdict } from './core/pains.js';
 import * as P from './core/prompts.js';
@@ -234,6 +234,7 @@ export async function analizarReel(project, reel, { archivo, onLog } = {}) {
     anotaciones = res.anotaciones.length;
   }
   if (!tr.words.length && !visual) throw new Error('Dato insuficiente: no se obtuvo ni la voz ni el video de este reel. Sube el archivo de video con "Subir archivo".');
+  try { await asegurarTraduccion(reel, onLog); } catch (e) { onLog(`No se pudo traducir (${e.message}); puedes intentarlo con "Traducir al español".`); }
   return { anotaciones, tomas: visual?.tomas.length || 0, palabras: tr.words.length };
 }
 export const transcribeAndAnnotate = analizarReel;
@@ -247,8 +248,29 @@ function tomasDe(tr, anot) {
   return tomas.map((t) => {
     const dice = tr.words?.length ? wordsInRange(tr.words, t.t_inicio_s, t.t_fin_s) : t.voz;
     const funciones = [...new Set(anot.filter((a) => a.start_ms / 1000 < t.t_fin_s && a.end_ms / 1000 > t.t_inicio_s && a.funcion !== 'sin_gatillo').map((a) => a.funcion))].join(', ');
-    return { ...t, dice, funciones };
+    const tr_t = tr.traduccion?.tomas?.[t.id];
+    return { ...t, dice, funciones, dice_es: tr_t?.dice_es || '', pantalla_es: tr_t?.pantalla_es || '' };
   });
+}
+
+/** Si el video está en otro idioma, traduce al español lo que se dice y se lee (una sola vez; queda guardado). */
+export async function asegurarTraduccion(reel, onLog, { forzar = false } = {}) {
+  const tr = await db.get('transcripts', reel.id);
+  if (!tr || (tr.traduccion && !forzar)) return tr;
+  const hayTexto = tr.texto || tr.visual?.tomas?.some((t) => t.texto_en_pantalla || t.voz);
+  if (!hayTexto || (!forzar && (esEspanol(tr.idioma) || !tr.idioma))) return tr;
+  onLog?.(`El video está en ${tr.idioma || 'otro idioma'}: traduciendo al español…`);
+  const anot = (await db.byProject('annotations', tr.project_id)).filter((a) => a.reel_id === reel.id);
+  const tomas = tomasDe(tr, anot);
+  const r = await llmJSON({ ...P.promptTraduccion(tr.texto, tomas), maxTokens: 3500 }, onLog);
+  const porId = {};
+  for (const x of Array.isArray(r.json?.tomas) ? r.json.tomas : []) {
+    const id = String(x?.id || '').trim().toUpperCase();
+    if (tomas.some((t) => t.id === id)) porId[id] = { dice_es: String(x?.dice_es || '').trim(), pantalla_es: String(x?.pantalla_es || '').trim() };
+  }
+  tr.traduccion = { texto_es: String(r.json?.texto_es || '').trim(), idioma_origen: String(r.json?.idioma_origen || tr.idioma || '').trim(), tomas: porId, por: `${r.proveedor} · ${r.modelo}`, creado: r.fecha };
+  await db.put('transcripts', tr);
+  return tr;
 }
 
 /** "Crear mi versión": analiza el reel si hace falta y escribe el guion espejo adaptado al servicio del usuario. */
@@ -260,6 +282,7 @@ export async function crearMiVersion(project, reel, redKey, onLog) {
     tr = await db.get('transcripts', reel.id);
   }
   const anot = (await db.byProject('annotations', project.id)).filter((a) => a.reel_id === reel.id);
+  tr = (await asegurarTraduccion(reel, onLog)) || tr;
   const tomas = tomasDe(tr, anot);
   if (!tomas.length) throw new Error('Dato insuficiente: este reel no tiene tomas ni segmentos analizados.');
   const red = NETWORKS[redKey];
@@ -466,12 +489,18 @@ export async function autoPains(project, onLog, { maxLeer = 240 } = {}) {
 // ---------- Desglosar y replicar ----------
 /** Espacio aparte para esta sección: no pertenece a ningún proyecto ni usa su tema, servicio o audiencia. */
 export const ESTUDIO = Object.freeze({ id: 'estudio', tema: 'Desglosar y replicar', nicho_usuario: '', audiencia: '' });
+/** Contexto neutro para analizar un reel de cualquier proyecto sin usar el tema, el servicio ni la audiencia de ese proyecto. */
+export const proyectoNeutro = (reel) => ({ ...ESTUDIO, id: reel.project_id });
 
 /** Guía para recrear el video exacto + variaciones. Totalmente independiente de los proyectos. */
 export async function replicarExacto(reel, { red: redKey, gancho, objetivo, variaciones = 3 }, onLog) {
   if (gancho && !String(objetivo || '').trim()) throw new Error('Escribe con qué quieres conectar el cierre, o desmarca la opción.');
-  const tr = await desglosar(ESTUDIO, reel, onLog);
-  const anot = (await db.byProject('annotations', ESTUDIO.id)).filter((a) => a.reel_id === reel.id);
+  // Reutiliza el análisis que ya exista (de cualquier proyecto): solo analiza si el video no tiene desglose visual.
+  let tr = await db.get('transcripts', reel.id);
+  if (!tr?.visual) tr = await desglosar(proyectoNeutro(reel), reel, onLog);
+  else onLog('Uso el desglose que ya tenías (sin volver a transcribir).');
+  tr = (await asegurarTraduccion(reel, onLog)) || tr;
+  const anot = (await db.byProject('annotations', reel.project_id)).filter((a) => a.reel_id === reel.id);
   const tomas = tomasDe(tr, anot);
   const red = NETWORKS[redKey];
   onLog(`Escribiendo cómo replicarlo exacto y ${variaciones} variaciones…`);
@@ -534,6 +563,106 @@ export async function crearReplicas(project, reel, { red: redKey, gancho, objeti
       formato: tr.visual.formato, estructura: tr.visual.estructura, premisa: tr.visual.premisa, emocion: tr.visual.emocion, visual_modelo: tr.visual.modelo, opciones,
     },
   };
+  await db.put('outputs', out);
+  return out;
+}
+
+/** Prompts para generar con IA de video una opción (réplica exacta = -1, o el índice de una variación). */
+export async function generarPromptsIA(outputId, opcion, modeloKey, refs, onLog) {
+  const o = await db.get('outputs', outputId);
+  if (!o || o.tipo !== 'replica_exacta') throw new Error('No se encontró la réplica.');
+  const modelo = MODELOS_VIDEO[modeloKey];
+  const c = o.contenido_json;
+  const tr = await db.get('transcripts', o.reel_id);
+  let filas, titulo, resumen;
+  if (opcion < 0) {
+    titulo = 'Réplica exacta'; resumen = c.replica.resumen;
+    const tomasTr = tr ? tomasDe(tr, []) : [];
+    filas = c.replica.filas.map((f) => {
+      const t = tomasTr.find((x) => x.id === f.toma) || f.original;
+      return { toma: f.toma, t_inicio_s: f.t_inicio_s, t_fin_s: f.t_fin_s, ve: [f.original.plano, f.original.que_se_ve, f.que_grabas].filter(Boolean).join('. '), edicion: f.como_editar || f.original.edicion, dice: t.dice_es || t.dice || t.voz || '', pantalla: t.pantalla_es || f.original.texto_en_pantalla || '', audio: f.original.audio };
+    });
+    if (c.replica.cta) { const fin = filas.at(-1)?.t_fin_s || 0; filas.push({ toma: 'Cierre', t_inicio_s: fin, t_fin_s: fin + (c.replica.cta.duracion_s || 3), ve: c.replica.cta.que_grabas, edicion: '', dice: c.replica.cta.texto_hablado, pantalla: c.replica.cta.texto_pantalla, audio: 'voz' }); }
+  } else {
+    const v = c.variaciones[opcion];
+    if (!v) throw new Error('No existe esa variación.');
+    titulo = v.titulo; resumen = v.idea;
+    filas = v.filas.map((f, i) => ({ toma: `V${i + 1}`, t_inicio_s: f.t_inicio_s, t_fin_s: f.t_fin_s, ve: [f.que_grabas, f.que_pasa].filter(Boolean).join('. '), edicion: f.edicion, dice: f.texto_hablado, pantalla: f.texto_pantalla, audio: '' }));
+    if (v.cta) { const fin = filas.at(-1)?.t_fin_s || 0; filas.push({ toma: 'Cierre', t_inicio_s: fin, t_fin_s: fin + (v.cta.duracion_s || 3), ve: v.cta.que_grabas, edicion: '', dice: v.cta.texto_hablado, pantalla: v.cta.texto_pantalla, audio: 'voz' }); }
+  }
+  const clips = agruparClips(filas, modelo.maxClipS);
+  if (!clips.length) throw new Error('Esta opción no tiene tomas con tiempos para convertir en prompts.');
+  onLog(`Escribiendo ${clips.length} prompt(s) para ${modelo.nombre}…`);
+  const r = await llmJSON({ ...P.promptVideoIA(modelo, { titulo, resumen }, tr?.visual, clips, refs), maxTokens: 3500 }, onLog);
+  const v = validatePromptsIA(r.json, clips, modelo);
+  const out = { id: uid('out'), project_id: ESTUDIO.id, tipo: 'prompts_ia', red: o.red, reel_id: o.reel_id, origen_id: o.id, opcion, creado: r.fecha, generado_por: `${r.proveedor} · ${r.modelo}`,
+    contenido_json: { modelo: modeloKey, modelo_nombre: modelo.nombre, titulo, refs, ...v, fuentes: modelo.fuentes } };
+  await db.put('outputs', out);
+  return out;
+}
+
+/** Guarda tus cambios a mano sobre "mi versión" como una versión nueva (la anterior se conserva). */
+export async function guardarEdicionEspejo(o, cambios, caption) {
+  const red = NETWORKS[o.red];
+  const c = o.contenido_json;
+  const filas = c.filas.map((f, i) => ({ ...f, ...(cambios[i] || {}) }));
+  const json = { filas: filas.map((f) => ({ toma: f.toma, texto_hablado: f.texto_hablado, texto_pantalla: f.texto_pantalla, que_grabas: f.que_grabas, edicion: f.edicion, funcion: f.funcion, que_cambia: f.que_cambia })), caption };
+  const tomas = c.filas.map((f) => f.original);
+  const tr = await db.get('transcripts', o.reel_id);
+  const v = validateEspejo(json, tomas, red, [tr?.texto, ...tomas.map((t) => t.texto_en_pantalla), ...tomas.map((t) => t.voz)]);
+  const nuevo = { ...o, id: uid('out'), creado: new Date().toISOString(), generado_por: `${o.generado_por} + tus cambios`, editado_de: o.id,
+    contenido_json: { ...c, filas: v.filas, caption: v.caption, validacion: { ok: v.ok, problemas: v.problemas, duracion_s: v.duracion_s, hashtags: v.hashtags, caption_chars: v.caption.length } } };
+  await db.put('outputs', nuevo);
+  return nuevo;
+}
+
+/** Rehace "mi versión" aplicando tus propuestas, con la misma estructura de tomas del original. */
+export async function rehacerEspejo(project, o, propuestas, onLog) {
+  if (!String(propuestas || '').trim()) throw new Error('Escribe tus propuestas o cambios.');
+  const reel = await db.get('reels', o.reel_id);
+  const tr = await db.get('transcripts', o.reel_id);
+  const anot = (await db.byProject('annotations', project.id)).filter((a) => a.reel_id === o.reel_id);
+  const tomas = o.contenido_json.filas.map((f) => f.original);
+  const red = NETWORKS[o.red];
+  const actual = o.contenido_json.filas.map((f) => `${f.toma}: grabas "${f.que_grabas}" | edición "${f.edicion}" | dices "${f.texto_hablado}" | pantalla "${f.texto_pantalla}"`).join('\n') + `\nCaption: ${o.contenido_json.caption}`;
+  onLog('Rehaciendo tu versión con tus propuestas…');
+  const r = await llmJSON({ ...P.promptEspejo(project, red, reel, tomas, tr?.visual, anot, [], { actual, propuestas: String(propuestas).trim() }), maxTokens: 4500 }, onLog);
+  const v = validateEspejo(r.json, tomas, red, [tr?.texto, reel?.caption, ...tomas.map((t) => t.texto_en_pantalla), ...tomas.map((t) => t.voz)]);
+  const nuevo = { ...o, id: uid('out'), creado: r.fecha, generado_por: `${r.proveedor} · ${r.modelo}`, rehecho_de: o.id,
+    contenido_json: { ...o.contenido_json, propuestas: String(propuestas).trim(), filas: v.filas, caption: v.caption,
+      actualizaciones: (Array.isArray(r.json?.actualizaciones) ? r.json.actualizaciones : []).map((a) => ({ original: String(a?.original || '').trim(), actual: String(a?.actual || '').trim(), motivo: String(a?.motivo || '').trim() })).filter((a) => a.original && a.actual),
+      lista_de_grabacion: (Array.isArray(r.json?.lista_de_grabacion) ? r.json.lista_de_grabacion : []).map(String).filter(Boolean).slice(0, 20),
+      que_ensena: String(r.json?.que_ensena || o.contenido_json.que_ensena || '').trim(),
+      validacion: { ok: v.ok, problemas: v.problemas, duracion_s: v.duracion_s, hashtags: v.hashtags, caption_chars: v.caption.length } } };
+  await db.put('outputs', nuevo);
+  return nuevo;
+}
+
+/** Serie de contenido: los videos elegidos, en orden, en los días elegidos, con objetivo, promesa y ecuación de valor. */
+export async function crearSerie(cfg, reelIds, onLog) {
+  if (!cfg.objetivo?.trim() || !cfg.promesa?.trim()) throw new Error('Escribe el objetivo y la promesa de la serie.');
+  if (!reelIds.length) throw new Error('Elige al menos un video para la serie.');
+  const fechas = fechasSerie(cfg.inicio, cfg.dias, reelIds.length);
+  if (fechas.length < reelIds.length) throw new Error('Elige la fecha de inicio y al menos un día de la semana.');
+  const episodios = [];
+  for (let i = 0; i < reelIds.length; i++) {
+    const reel = await db.get('reels', reelIds[i]);
+    if (!reel) throw new Error('Uno de los videos elegidos ya no existe.');
+    const tr = (await asegurarTraduccion(reel, onLog)) || (await db.get('transcripts', reel.id));
+    if (!tr) throw new Error(`El video ${i + 1} aún no está analizado.`);
+    const anot = (await db.byProject('annotations', reel.project_id)).filter((a) => a.reel_id === reel.id);
+    const cre = await db.get('creators', reel.creator_id);
+    episodios.push({ n: i + 1, fecha: fechas[i], dia: DIAS_SEMANA[new Date(`${fechas[i]}T00:00:00Z`).getUTCDay()], reel_id: reel.id, reel_url: reel.url,
+      nombre: reel.plataforma === 'archivo' ? `archivo ${reel.nombre_archivo}` : `@${cre?.handle || "—"} (${reel.views != null ? `${reel.views.toLocaleString("es-ES", { useGrouping: "always" })} vistas` : "vistas no disponibles"})`,
+      visual: tr.visual, tomas: tomasDe(tr, anot).map((t) => ({ id: t.id, t_inicio_s: t.t_inicio_s, t_fin_s: t.t_fin_s, funcion_narrativa: t.funcion_narrativa, que_se_ve: t.que_se_ve, dice: t.dice, dice_es: t.dice_es, texto_en_pantalla: t.texto_en_pantalla, pantalla_es: t.pantalla_es })) });
+  }
+  const red = NETWORKS[cfg.red];
+  onLog(`Diseñando la serie de ${episodios.length} episodios…`);
+  const comps = Object.keys(HORMOZI);
+  const r = await llmJSON({ ...P.promptSerie({ ...cfg, red: red.nombre }, episodios, comps), maxTokens: 5500 }, onLog);
+  const v = validateSerie(r.json, episodios.map(({ visual, ...e }) => ({ ...e, formato: visual?.formato || '' })), comps);
+  const out = { id: uid('out'), project_id: ESTUDIO.id, tipo: 'serie', red: cfg.red, creado: r.fecha, generado_por: `${r.proveedor} · ${r.modelo}`,
+    contenido_json: { nombre: cfg.nombre || '', objetivo: cfg.objetivo.trim(), promesa: cfg.promesa.trim(), audiencia: cfg.audiencia || '', inicio: cfg.inicio, dias: cfg.dias, ...v, titulo: v.titulo || cfg.nombre || 'Serie' } };
   await db.put('outputs', out);
   return out;
 }

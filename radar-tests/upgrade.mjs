@@ -16,7 +16,7 @@ await nueva.goto('http://localhost:8766/'); await nueva.waitForTimeout(2500);
 import assert from 'node:assert/strict';
 assert.equal(errs.length, 0, errs.join()); assert.match(await nueva.locator('#view').textContent(), /Actualizando tu almacenamiento/);
 await vieja.close(); await nueva.waitForTimeout(2500);
-assert.equal(await nueva.locator('#tabs button').count(), 8); assert.ok((await nueva.locator('#projectSel option').allTextContents()).includes('Mi proyecto real'));
+assert.equal(await nueva.locator('#tabs button').count(), 9); assert.ok((await nueva.locator('#projectSel option').allTextContents()).includes('Mi proyecto real'));
 console.log('OK actualización con la versión anterior abierta en otra pestaña: avisa, sigue sola al cerrarla y conserva los datos');
 
 // Si un archivo de la app no carga (o falla en ese navegador), nunca queda en blanco: explica y rescata los datos.
@@ -25,7 +25,7 @@ await rota.route('**/js/ui/view-library.js', (r) => r.fulfill({ status: 404, bod
 await rota.goto('http://localhost:8766/');
 await rota.waitForSelector('h2:has-text("La app no terminó de cargar")', { timeout: 15000 });
 const diag = await rota.locator('#view pre').textContent();
-assert.match(diag, /Versión de la app: 9/); assert.match(diag, /Navegador: /);
+assert.match(diag, /Versión de la app: 10/); assert.match(diag, /Navegador: /);
 const [d] = await Promise.all([rota.waitForEvent('download'), rota.click('button:has-text("Rescatar mis datos")')]);
 const rescate = JSON.parse(await (await import('node:fs/promises')).readFile(await d.path(), 'utf8'));
 assert.equal(rescate.tablas.projects[0].tema, 'Mi proyecto real');

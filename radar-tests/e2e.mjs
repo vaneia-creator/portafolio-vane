@@ -76,7 +76,7 @@ const igReels = (user, base) => Array.from({ length: 36 }, (_, i) => ({
   videoPlayCount: i === 9 ? base * 22 : i === 14 ? base * 4 : base + ((i * 7919) % base), likesCount: i === 5 ? -1 : 300 + i, commentsCount: 20 + i,
   videoDuration: 31.5, caption: `Caption ${i} de ${user}`, videoUrl: `https://cdn.example/${user}${i}.mp4`, isPinned: false,
 }));
-let lastRunInput = null; const runs = {}; let videoDescargas = 0, geminiCalls = 0;
+let lastRunInput = null; const runs = {}; let videoDescargas = 0, geminiCalls = 0, idiomaStt = 'spanish', propuestasVistas = 0;
 await page.route('https://api.apify.com/**', async (route) => {
   const req = route.request(); const u = new URL(req.url());
   if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } });
@@ -116,7 +116,7 @@ const palabras = 'Si eres coach y publicas cada día pero nadie te escribe, mira
 await page.route('https://api.groq.com/openai/v1/audio/transcriptions', (route) => {
   const body = route.request().postData() || '';
   assert.ok(/name="url"\s+https:\/\/cdn\.example\//.test(body) || /name="file"; filename="reel\.mp4"/.test(body), 'URL o archivo de video'); assert.match(body, /verbose_json/); assert.match(body, /timestamp_granularities\[\]"\s+word/);
-  return json(route, { text: palabras.join(' '), language: 'spanish', duration: 31.5, words: palabras.map((w, i) => ({ word: w, start: i * 0.45, end: i * 0.45 + 0.4 })) });
+  return json(route, { text: palabras.join(' '), language: idiomaStt, duration: 31.5, words: palabras.map((w, i) => ({ word: w, start: i * 0.45, end: i * 0.45 + 0.4 })) });
 });
 let llmCalls = 0;
 await page.route('https://api.groq.com/openai/v1/chat/completions', (route) => {
@@ -144,7 +144,21 @@ await page.route('https://api.groq.com/openai/v1/chat/completions', (route) => {
     { t_inicio_s: 3, t_fin_s: 20, texto_hablado: 'Publicas a diario y llevas meses sin clientes', texto_pantalla: 'Meses sin clientes', indicacion_visual: 'Corte', funcion: 'DOL', patron_id: ids[1] },
     { t_inicio_s: 20, t_fin_s: 28, texto_hablado: 'Sígueme y te enseño la plantilla', texto_pantalla: 'Sígueme', indicacion_visual: 'Señala', funcion: 'CTA', patron_id: 'P99' },
   ], caption: 'Meses publicando sin clientes #coaching #ventas' }; }
+  else if (u.includes('Traduce al español')) {
+    const ids = [...u.matchAll(/^(B\d+) \| dice/gm)].map((x) => x[1]);
+    out = { idioma_origen: 'inglés', texto_es: 'Si eres coach y publicas cada día pero nadie te escribe, mira esto (traducido).', tomas: ids.map((id) => ({ id, dice_es: `Traducción de ${id}`, pantalla_es: id === 'B1' ? 'EL ERROR (es)' : '' })) };
+  }
+  else if (u.includes('Escribe un prompt por clip')) {
+    assert.match(u, /Gemini Omni Flash 1\.2/); assert.match(u, /Speaker A/);
+    out = { personajes: [{ nombre: 'Policía', descripcion: 'Uniforme azul, gafas de sol' }], clips: [...u.matchAll(/^CLIP (\d+) /gm)].map(([, n]) => ({ clip: Number(n), prompt: `9:16, ${n}0-second vertical video. Police car chase at night, slow dolly back, eye level. Speaker A: "Otra vez él". Siren and engine sounds.` })), notas: ['Genera cada clip por separado y únelos en CapCut.'] };
+  }
+  else if (u.includes('Crea una SERIE')) {
+    const n = [...u.matchAll(/^EPISODIO (\d+) /gm)].length; assert.match(u, /Promesa: Aprender a vender en 7 días/); assert.match(u, /ecuación de valor/); assert.match(b.messages[0].content, /Hormozi/);
+    const comps = ['resultado', 'probabilidad', 'tiempo', 'esfuerzo'];
+    out = { titulo_serie: '7 días vendiendo sin vender', arco: 'Del problema a la solución', promesa_final: 'Vendes sin parecer pesada', episodios: Array.from({ length: n }, (_, i) => ({ n: i + 1, titulo: `Día ${i + 1}`, rol_en_serie: i ? 'desarrollo' : 'apertura', ecuacion: { componente: comps[i % 4], como: 'Muestra un caso real' }, que_no_tocar: 'El giro del segundo 2', adaptacion: { dialogos: [{ toma: 'B1', original: 'Si eres coach', nuevo: 'Si vendes por WhatsApp' }], personajes: 'La clienta pasa a ser una emprendedora', otros: '' }, gancho: '¿Te ha pasado?', cta_siguiente: 'Mañana, el error 2', caption: `Día ${i + 1} #serie` })) };
+  }
   else if (u.includes('MI VERSIÓN de este reel')) {
+    if (u.includes('PROPUESTAS DEL USUARIO')) { propuestasVistas++; assert.match(u, /pastelería/); assert.match(u, /VERSIÓN ACTUAL/); }
     const ids = [...u.matchAll(/^(B\d+) \| /gm)].map((x) => x[1]);
     assert.ok(ids.length >= 3, 'el prompt lista las tomas del original'); assert.match(u, /pantalla grabada/); assert.match(u, /Creo bots de WhatsApp/);
     out = { filas: ids.map((id, k) => ({ toma: id, que_grabas: k === 1 ? 'Grabación de pantalla de mi panel de bots' : 'Primer plano a cámara', edicion: 'Corte seco y subtítulos palabra a palabra', texto_hablado: k === ids.length - 1 ? 'Escríbeme BOT y te monto el tuyo' : k === 1 ? 'Así contesta tu bot mientras duermes' : 'Si tu negocio responde tarde, pierdes ventas', texto_pantalla: k === 1 ? 'BOT 24/7' : '', funcion: k === ids.length - 1 ? 'CTA' : k === 1 ? 'ESP' : 'DOL', que_cambia: 'Herramienta y beneficio de mi servicio' })),
@@ -247,6 +261,20 @@ assert.equal(videoDescargas, 1, 'no se vuelve a descargar el video'); assert.equ
 assert.match(await page.$$eval('#activityLog li', (l) => l.map((x) => x.textContent).join('\n')), /Uso el video ya guardado \(sin coste de Apify\)/);
 console.log('OK el video se guarda: se reproduce en la app, se reutiliza sin pagar y las versiones se acumulan');
 
+// Editar a mano y rehacer con propuestas
+const ed = page.locator('#miVersion details:has-text("Editar este guion")').first();
+await ed.locator('summary').click();
+await ed.locator('textarea[aria-label="texto_hablado de B1"]').fill('Mi frase editada a mano');
+await ed.locator('button:has-text("Guardar mis cambios")').click(); await page.waitForTimeout(200); await idle();
+assert.equal(await page.locator('#miVersion > section').count(), 3, 'la edición se guarda como versión nueva');
+assert.match(await page.locator('#miVersion > section').first().textContent(), /Mi frase editada a mano/);
+const ed2 = page.locator('#miVersion details:has-text("Editar este guion")').first();
+await ed2.locator('summary').click();
+await ed2.locator('textarea[placeholder^="Ej.: el gancho más directo"]').fill('Cambia el ejemplo por una pastelería');
+await ed2.locator('button:has-text("Rehacer con mis propuestas")').click(); await page.waitForTimeout(200); await idle();
+assert.equal(propuestasVistas, 1); assert.equal(await page.locator('#miVersion > section').count(), 4);
+console.log('OK mi versión: se edita a mano y se rehace con mis propuestas, conservando las versiones anteriores');
+
 // Opción 2: ranking de referentes
 await page.fill('section.card:has(h2:has-text("Opción 2")) input[type=number]', '36'); await page.keyboard.press('Tab'); await page.waitForTimeout(300);
 await run('Revisar 3 cuenta(s)');
@@ -262,20 +290,39 @@ console.log('OK ranking de referentes: top 10 con Mega-viral primero, idéntico 
 
 // Desglosar y replicar: enlace de Instagram → desglose paso a paso → 3 réplicas + 2 variaciones con gancho
 await tab('Desglosar y replicar');
+idiomaStt = 'english';
 await page.fill('input[aria-label="Enlace del video"]', 'https://www.instagram.com/reel/HUMOR1/?igsh=x');
 await run('Traer y desglosar');
 await page.waitForSelector('#desglose table', { timeout: 20000 });
 const dg = await page.locator('#desglose').textContent();
 for (const re of [/entretenimiento/, /Premisa: Pedir algo y que salga todo mal/, /Estructura: expectativa → malentendido → reacción exagerada/, /Giro o remate: El barista/, /Situación que todos vivimos/, /Promete un error que el espectador/, /Loop: La última frase/]) assert.match(dg, re, (await lastLog()));
+idiomaStt = 'spanish';
+assert.match(dg, /Traducido al español desde inglés/); assert.match(dg, /«Traducción de B1»/); assert.match(dg, /«EL ERROR \(es\)»/); assert.match(dg, /original: «EL ERROR»/);
 await page.check('text=Opcional: añadir un cierre');
 await page.fill('textarea[placeholder^="Ej.: que me sigan"]', 'Que me sigan para la parte 2');
 await run('Replicar');
 await page.waitForSelector('#replicas');
 const rp = await page.locator('#replicas').textContent();
-for (const re of [/Cómo replicarlo exactamente/, /Persecución en GTA con giro final/, /GTA V/, /«EL ERROR»/, /«Si eres coach y» · voz/, /Modo director, cámara 1/, /El giro justo en el segundo 2/, /Variaciones que pueden funcionar \(3\)/, /Sígueme para la parte 2|Variación 1/]) assert.match(rp, re);
+for (const re of [/Cómo replicarlo exactamente/, /Persecución en GTA con giro final/, /GTA V/, /original: «EL ERROR»/, /original: «Si eres coach y»/, /Modo director, cámara 1/, /El giro justo en el segundo 2/, /Variaciones que pueden funcionar \(3\)/, /Sígueme para la parte 2|Variación 1/]) assert.match(rp, re);
 assert.equal(await page.locator('#replicas details').count(), 3);
 assert.equal(await page.locator('#replicas .pill.bad').count(), 0, 'réplica y variaciones válidas');
+assert.match(rp, /«Traducción de B1»/, 'la réplica muestra lo que se dice en español');
+// Prompts para video IA de la variación confirmada
+await page.locator('section.card:has(h2:has-text("Prompts para generar")) select').nth(0).selectOption({ index: 1 });
+await page.locator('section.card:has(h2:has-text("Prompts para generar")) select').nth(1).selectOption('omniflash12');
+await run('Generar prompts');
+await page.waitForSelector('#promptsIA');
+const pia = await page.locator('#promptsIA').textContent();
+for (const re of [/Prompts para Gemini Omni Flash 1\.2/, /Variación 1/, /Clip 1/, /Police car chase/, /Policía: Uniforme azul/, /aicut\.pro/]) assert.match(pia, re);
 await page.screenshot({ path: `${SHOTS}/replicar.png`, fullPage: true });
+// Elegir un video ya transcrito de un proyecto: no se vuelve a analizar
+const gAntes = geminiCalls;
+const selVideos = page.locator('section.card:has(h2:has-text("Desglosar y replicar un video")) select');
+const opcionPeg = (await selVideos.locator('option').allTextContents()).find((t) => /pegado\.uno/.test(t) && /✓/.test(t) && /Conseguir clientes/.test(t));
+assert.ok(opcionPeg, 'el video analizado en el proyecto aparece para reutilizarlo');
+await selVideos.selectOption({ label: opcionPeg }); await page.waitForSelector('#desglose table');
+await run('Replicar');
+assert.equal(geminiCalls, gAntes, 'no se vuelve a analizar el video'); assert.match(await lastLog(), /Uso el desglose que ya tenías/);
 // Subir un video desde el equipo: se guarda y se desglosa sin Apify
 const descAntes = videoDescargas;
 await page.setInputFiles('input[type=file][accept="video/*"] >> nth=0', { name: 'mi-video.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(300000, 7) });
@@ -287,6 +334,22 @@ assert.ok(!(await page.locator('#projectSel option').allTextContents()).some((t)
 await tab('2 · Reels virales'); await page.waitForSelector('h2:has-text("Opción 1")');
 assert.ok(!(await page.locator('main').textContent()).includes('humor.cuenta'), 'el video desglosado no aparece en el proyecto');
 console.log('OK desglosar y replicar (aparte de los proyectos): desglose paso a paso → réplica exacta toma a toma + 3 variaciones; también con video subido');
+
+// Series de contenido con la ecuación de Hormozi
+await tab('Series');
+await page.fill('textarea[placeholder^="Ej.: conseguir 20"]', 'Conseguir conversaciones por mensaje');
+await page.fill('textarea[placeholder^="Ej.: en 7 días"]', 'Aprender a vender en 7 días');
+await page.fill('input[type=date]', '2026-11-27'); await page.locator('input[type=date]').dispatchEvent('change'); await page.waitForTimeout(200);
+for (let k = 0; k < 2; k++) { const se = page.locator('select:has(option:has-text("añadir un video"))'); await se.selectOption({ index: 1 }); await page.waitForTimeout(250); }
+assert.match(await page.locator('main').textContent(), /Viernes 27 nov 2026[\s\S]*Lunes 30 nov 2026/);
+await run('Crear la serie (2 episodios)');
+await page.waitForSelector('#series');
+const se = await page.locator('#series').textContent();
+for (const re of [/Serie: 7 días vendiendo sin vender/, /Objetivo: Conseguir conversaciones/, /Sube el resultado soñado/, /Sube la probabilidad percibida/, /2026-11-27/, /2026-11-30/]) assert.match(se, re);
+await page.locator('#series details').first().locator('summary').click();
+assert.match(await page.locator('#series').textContent(), /Si vendes por WhatsApp/);
+await page.screenshot({ path: `${SHOTS}/series.png`, fullPage: true });
+console.log('OK traducción al español, prompts para video IA, reutilizar un video ya transcrito y serie de contenido con la ecuación de Hormozi');
 
 await tab('3 · Dolores');
 await run('Buscar dolores automáticamente');

@@ -3,7 +3,7 @@
 import { h, btn, note, fmt, table, link, empty, fnChip, download } from './dom.js';
 import { db } from '../services/store.js';
 import * as PL from '../pipeline.js';
-import { NETWORKS } from '../core/config.js';
+import { NETWORKS, HORMOZI } from '../core/config.js';
 
 const TIPOS = { servicio: 'Servicio', infoproducto: 'Infoproducto', guion: 'Guion' };
 
@@ -113,8 +113,8 @@ function renderReplicaExacta(o, borrar) {
     table([
       { h: 'Toma', v: (f) => h('span', {}, h('b', {}, f.toma), h('br'), h('span', { class: 'mono' }, `${f.t_inicio_s}–${f.t_fin_s} s`), f.cta ? [h('br'), h('span', { class: 'pill viral' }, 'cierre')] : f.original?.funcion_narrativa ? [h('br'), h('span', { class: 'pill' }, f.original.funcion_narrativa)] : null) },
       { h: 'En el original', wrap: true, v: (f) => (f.original ? h('span', { class: 'muted' }, [f.original.plano, f.original.que_se_ve].filter(Boolean).join(': ') || '—') : '—') },
-      { h: 'Texto en pantalla', wrap: true, v: (f) => (f.cta ? f.cta.texto_pantalla || '—' : f.original?.texto_en_pantalla ? `«${f.original.texto_en_pantalla}»` : '—') },
-      { h: 'Se dice / se oye', wrap: true, v: (f) => (f.cta ? f.cta.texto_hablado || '—' : [f.original?.dice || f.original?.voz ? `«${f.original.dice || f.original.voz}»` : null, f.original?.audio].filter(Boolean).join(' · ') || '—') },
+      { h: 'Texto en pantalla', wrap: true, v: (f) => (f.cta ? f.cta.texto_pantalla || '—' : f.original?.texto_en_pantalla ? h('span', {}, f.original.pantalla_es && f.original.pantalla_es !== f.original.texto_en_pantalla ? [h('b', {}, `«${f.original.pantalla_es}»`), h('br'), h('span', { class: 'muted' }, `original: «${f.original.texto_en_pantalla}»`)] : `«${f.original.texto_en_pantalla}»`) : '—') },
+      { h: 'Se dice / se oye', wrap: true, v: (f) => (f.cta ? f.cta.texto_hablado || '—' : h('span', {}, f.original?.dice_es ? [h('b', {}, `«${f.original.dice_es}»`), h('br'), h('span', { class: 'muted' }, `original: «${f.original.dice || f.original.voz || ''}»`)] : (f.original?.dice || f.original?.voz) ? `«${f.original.dice || f.original.voz}»` : null, f.original?.audio ? [h('br'), f.original.audio] : null)) },
       { h: 'Qué grabas', wrap: true, v: (f) => f.que_grabas || '—' },
       { h: 'Cómo editar', wrap: true, v: (f) => f.como_editar || f.original?.edicion || '—' },
       { h: 'Clave', wrap: true, v: (f) => f.consejo || '—' },
@@ -147,7 +147,72 @@ function renderReplicaExacta(o, borrar) {
   return card;
 }
 
+export function textoPromptsIA(o) {
+  const c = o.contenido_json;
+  return [`PROMPTS · ${c.modelo_nombre} · ${c.titulo}`, ...c.personajes.map((p) => `Personaje ${p.nombre}: ${p.descripcion}`), '',
+    ...c.clips.map((k) => `CLIP ${k.n} (${k.t_inicio_s}–${k.t_fin_s} s, ${k.duracion_s} s)\n${k.prompt}\n`), c.notas.length ? `Notas:\n${c.notas.map((n) => `- ${n}`).join('\n')}` : ''].join('\n');
+}
+
+function copiar(texto, nombre) {
+  return async () => { try { await navigator.clipboard.writeText(texto); alert('Copiado.'); } catch { download(nombre, texto, 'text/plain'); } };
+}
+
+function renderPromptsIA(o, borrar) {
+  const c = o.contenido_json;
+  return h('section', { class: 'card' },
+    h('h2', {}, `Prompts para ${c.modelo_nombre}`),
+    h('p', { class: 'hint' }, `${c.titulo} · ${c.clips.length} clip(s) · ${o.generado_por} · ${fmt.fechaHora(o.creado)}${c.refs ? ` · ${c.refs} imagen(es) de referencia` : ''}`),
+    c.problemas.length ? note(c.ok ? 'warn' : 'bad', h('ul', {}, c.problemas.map((x) => h('li', {}, x.msg)))) : null,
+    c.personajes.length ? h('div', {}, h('h3', { class: 'sub3' }, 'Personajes (descripción fija para todos los clips)'), h('ul', {}, c.personajes.map((p) => h('li', {}, h('b', {}, `${p.nombre}: `), p.descripcion)))) : null,
+    ...c.clips.map((k) => h('div', { class: 'seg' },
+      h('div', { class: 'meta' }, h('b', {}, `Clip ${k.n}`), h('span', { class: 'mono' }, `${k.t_inicio_s}–${k.t_fin_s} s · ${k.duracion_s} s`), k.tomas.length ? h('span', {}, `tomas ${k.tomas.join(', ')}`) : null, h('span', {}, `${k.palabras} palabras`)),
+      h('pre', { style: 'white-space:pre-wrap;font-family:var(--mono);font-size:.85rem;margin:.4rem 0' }, k.prompt || '—'),
+      k.prompt ? btn('Copiar prompt', copiar(k.prompt, `clip-${k.n}.txt`), 'small alt noprint') : null)),
+    c.notas.length ? h('div', {}, h('h3', { class: 'sub3' }, 'Notas'), h('ul', {}, c.notas.map((n) => h('li', {}, n)))) : null,
+    h('p', { class: 'hint' }, 'Reglas del modelo según: ', ...c.fuentes.flatMap((u, i) => [i ? ', ' : '', link(u, new URL(u).hostname)])),
+    h('div', { class: 'row noprint' }, btn('Copiar todos', copiar(textoPromptsIA(o), 'prompts.txt'), 'small alt'), btn('Descargar (.txt)', () => download('prompts.txt', textoPromptsIA(o), 'text/plain'), 'small alt'), borrar ? btn('Eliminar', borrar, 'small danger') : null));
+}
+
+export function textoSerie(o) {
+  const c = o.contenido_json;
+  return [`SERIE: ${c.titulo}`, `Objetivo: ${c.objetivo}`, `Promesa: ${c.promesa_final || c.promesa}`, `Arco: ${c.arco}`, '',
+    ...c.episodios.map((e) => [`EPISODIO ${e.n} · ${e.dia} ${e.fecha} · ${e.titulo}`, `Video base: ${e.reel_url || e.nombre}`, `Rol: ${e.rol}`,
+      e.componente ? `Ecuación de valor: ${HORMOZI[e.componente]} — ${e.como}` : '', `No tocar: ${e.no_tocar}`,
+      ...e.dialogos.map((d) => `  ${d.toma}: «${d.original}» → «${d.nuevo}»`), e.personajes ? `Personajes: ${e.personajes}` : '', e.otros ? `Otros cambios: ${e.otros}` : '',
+      `Gancho: ${e.gancho}`, `Hacia el siguiente: ${e.cta}`, `Caption: ${e.caption}`, ''].filter(Boolean).join('\n'))].join('\n');
+}
+
+function renderSerie(o, borrar) {
+  const c = o.contenido_json;
+  return h('section', { class: 'card' },
+    h('h2', {}, `Serie: ${c.titulo}`),
+    h('p', { class: 'hint' }, `${c.episodios.length} episodios · ${NETWORKS[o.red]?.nombre} · ${o.generado_por} · ${fmt.fechaHora(o.creado)}`),
+    h('p', {}, h('b', {}, 'Objetivo: '), c.objetivo), h('p', {}, h('b', {}, 'Promesa: '), c.promesa_final || c.promesa),
+    c.arco ? h('p', { class: 'hint' }, h('b', {}, 'Arco: '), c.arco) : null,
+    c.problemas.length ? note(c.ok ? 'warn' : 'bad', h('ul', {}, c.problemas.map((x) => h('li', {}, x.msg)))) : null,
+    h('h3', { class: 'sub3' }, 'Calendario'),
+    table([
+      { h: 'Día', v: (e) => h('span', {}, h('b', {}, `${e.n}`), h('br'), `${e.dia}`, h('br'), h('span', { class: 'mono' }, e.fecha)) },
+      { h: 'Episodio', wrap: true, v: (e) => h('span', {}, h('b', {}, e.titulo || '—'), h('br'), h('span', { class: 'muted' }, e.rol || '')) },
+      { h: 'Ecuación de valor', wrap: true, v: (e) => (e.componente ? h('span', {}, h('span', { class: 'pill ok' }, HORMOZI[e.componente]), h('br'), e.como) : '—') },
+      { h: 'Video base', wrap: true, v: (e) => (e.reel_url ? link(e.reel_url, e.nombre) : e.nombre) },
+    ], c.episodios),
+    ...c.episodios.map((e) => h('details', {},
+      h('summary', {}, `Episodio ${e.n} · ${e.dia} ${e.fecha}: ${e.titulo || ''}`),
+      e.falta ? note('bad', 'La IA no devolvió este episodio. Vuelve a crear la serie.') : h('div', {},
+        h('p', { style: 'margin-top:.4rem' }, h('b', {}, 'Qué no tocar (lo que funciona): '), e.no_tocar || '—'),
+        e.dialogos.length ? table([{ h: 'Toma', v: (d) => d.toma }, { h: 'Original', wrap: true, v: (d) => h('span', { class: 'muted' }, d.original || '—') }, { h: 'Nuevo diálogo', wrap: true, v: (d) => d.nuevo }], e.dialogos) : h('p', { class: 'hint' }, 'Sin cambios de diálogo.'),
+        e.personajes ? h('p', { class: 'hint' }, h('b', {}, 'Personajes: '), e.personajes) : null,
+        e.otros ? h('p', { class: 'hint' }, h('b', {}, 'Otros cambios: '), e.otros) : null,
+        h('p', { class: 'hint' }, h('b', {}, 'Gancho: '), e.gancho || '—'),
+        h('p', { class: 'hint' }, h('b', {}, 'Engancha con el siguiente: '), e.cta || '—'),
+        e.caption ? h('p', { class: 'hint' }, h('b', {}, 'Caption: '), e.caption) : null))),
+    h('div', { class: 'row noprint' }, btn('Copiar la serie', copiar(textoSerie(o), 'serie.txt'), 'small alt'), btn('Descargar (.txt)', () => download('serie.txt', textoSerie(o), 'text/plain'), 'small alt'), borrar ? btn('Eliminar', borrar, 'small danger') : null));
+}
+
 export function renderOutput(o, onDelete) {
+  if (o.tipo === 'prompts_ia') return renderPromptsIA(o, onDelete);
+  if (o.tipo === 'serie') return renderSerie(o, onDelete);
   if (o.tipo === 'replica_exacta') return renderReplicaExacta(o, onDelete);
   if (o.tipo === 'espejo') return renderEspejo(o, onDelete);
   if (o.tipo === 'replicas') return renderReplicas(o, onDelete);

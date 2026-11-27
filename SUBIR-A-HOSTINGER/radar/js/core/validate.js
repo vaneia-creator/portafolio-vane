@@ -381,3 +381,74 @@ export function validateReplicaExacta(json, tomas, red, gancho, nVar) {
   const faltan = nVar - variaciones.length;
   return { replica, variaciones, faltan_variaciones: Math.max(0, faltan) };
 }
+
+export const esEspanol = (idioma) => /^(es|spa|spanish|español|castellano)/i.test(String(idioma || '').trim());
+
+/** Agrupa tomas consecutivas en clips de como máximo `maxS` segundos (los modelos de video generan clips cortos). */
+export function agruparClips(filas, maxS) {
+  const clips = [];
+  let actual = null;
+  for (const f of filas) {
+    const ini = Number(f.t_inicio_s), fin = Number(f.t_fin_s);
+    if (!Number.isFinite(ini) || !Number.isFinite(fin) || fin <= ini) continue;
+    if (actual && fin - actual.t_inicio_s <= maxS) { actual.filas.push(f); actual.t_fin_s = fin; }
+    else { actual = { n: clips.length + 1, t_inicio_s: ini, t_fin_s: fin, filas: [f] }; clips.push(actual); }
+  }
+  return clips.map((c) => ({ ...c, duracion_s: Math.round((c.t_fin_s - c.t_inicio_s) * 10) / 10 }));
+}
+
+/** Revisa los prompts de video: uno por clip, largo dentro del rango del modelo y sin lenguaje dubitativo. */
+export function validatePromptsIA(json, clips, modelo) {
+  const problemas = [];
+  const recibidos = Array.isArray(json?.clips) ? json.clips : [];
+  const porN = new Map(recibidos.map((c) => [Number(c?.clip), c]));
+  const salida = clips.map((c) => {
+    const r = porN.get(c.n);
+    const prompt = txt(r?.prompt);
+    if (!prompt) { problemas.push({ nivel: 'error', msg: `Falta el prompt del clip ${c.n}.` }); return { ...c, prompt: '', palabras: 0 }; }
+    const palabras = prompt.split(/\s+/).filter(Boolean).length;
+    if (palabras > modelo.palabras[1] * 1.5) problemas.push({ nivel: 'aviso', msg: `Clip ${c.n}: ${palabras} palabras (recomendado ${modelo.palabras[0]}–${modelo.palabras[1]}).` });
+    if (c.duracion_s > modelo.maxClipS) problemas.push({ nivel: 'aviso', msg: `Clip ${c.n}: dura ${c.duracion_s} s y ${modelo.nombre} genera clips de hasta ${modelo.maxClipS} s; divídelo al generar.` });
+    const hd = hedges(prompt); if (hd.length) problemas.push({ nivel: 'aviso', msg: `Clip ${c.n}: lenguaje dubitativo (${hd.join(', ')}).` });
+    return { n: c.n, t_inicio_s: c.t_inicio_s, t_fin_s: c.t_fin_s, duracion_s: c.duracion_s, tomas: c.filas.map((f) => f.toma).filter(Boolean), prompt, palabras };
+  });
+  const personajes = (Array.isArray(json?.personajes) ? json.personajes : []).map((p) => ({ nombre: txt(p?.nombre), descripcion: txt(p?.descripcion) })).filter((p) => p.nombre && p.descripcion).slice(0, 8);
+  return { clips: salida, personajes, notas: (Array.isArray(json?.notas) ? json.notas : []).map(txt).filter(Boolean).slice(0, 8), problemas, ok: !problemas.some((p) => p.nivel === 'error') };
+}
+
+/** Fechas de la serie: desde `inicio` (AAAA-MM-DD), solo los días de la semana elegidos (0 = domingo). */
+export function fechasSerie(inicio, dias, n) {
+  const set = new Set(dias.map(Number));
+  if (!set.size || !/^\d{4}-\d{2}-\d{2}$/.test(inicio) || n < 1) return [];
+  const out = [];
+  let t = Date.parse(`${inicio}T00:00:00Z`);
+  for (let i = 0; out.length < n && i < 400; i++, t += 86400000) {
+    const d = new Date(t);
+    if (set.has(d.getUTCDay())) out.push(d.toISOString().slice(0, 10));
+  }
+  return out;
+}
+
+/** Valida la serie: un episodio por video elegido, variable de la ecuación de Hormozi válida y adaptaciones sobre tomas reales. */
+export function validateSerie(json, episodiosBase, componentes) {
+  const problemas = [];
+  const recibidos = Array.isArray(json?.episodios) ? json.episodios : [];
+  const porN = new Map(recibidos.map((e) => [Number(e?.n), e]));
+  const episodios = episodiosBase.map((b) => {
+    const e = porN.get(b.n);
+    if (!e) { problemas.push({ nivel: 'error', msg: `Falta el episodio ${b.n}.` }); return { ...b, falta: true }; }
+    const comp = String(e?.ecuacion?.componente || '').trim().toLowerCase();
+    if (!componentes.includes(comp)) problemas.push({ nivel: 'aviso', msg: `Episodio ${b.n}: no indica qué variable de la ecuación de valor mueve.` });
+    const ids = new Set(b.tomas.map((t) => t.id));
+    const dialogos = (Array.isArray(e?.adaptacion?.dialogos) ? e.adaptacion.dialogos : [])
+      .map((d) => ({ toma: String(d?.toma || '').trim().toUpperCase(), original: txt(d?.original), nuevo: txt(d?.nuevo) }))
+      .filter((d) => d.nuevo && (ids.has(d.toma) || (problemas.push({ nivel: 'aviso', msg: `Episodio ${b.n}: un cambio de diálogo apunta a una toma que no existe (${d.toma || 'sin toma'}); se descartó.` }), false)));
+    const hd = hedges(JSON.stringify(e)); if (hd.length) problemas.push({ nivel: 'aviso', msg: `Episodio ${b.n}: lenguaje dubitativo (${hd.join(', ')}).` });
+    return { ...b, titulo: txt(e?.titulo) || `Episodio ${b.n}`, rol: txt(e?.rol_en_serie), componente: componentes.includes(comp) ? comp : null, como: txt(e?.ecuacion?.como),
+      no_tocar: txt(e?.que_no_tocar), dialogos, personajes: txt(e?.adaptacion?.personajes), otros: txt(e?.adaptacion?.otros), gancho: txt(e?.gancho), cta: txt(e?.cta_siguiente), caption: txt(e?.caption) };
+  });
+  const usados = new Set(episodios.map((e) => e.componente).filter(Boolean));
+  const faltan = componentes.filter((c) => !usados.has(c));
+  if (faltan.length && episodios.length >= componentes.length) problemas.push({ nivel: 'aviso', msg: `La serie no trabaja todas las variables de la ecuación: faltan ${faltan.join(', ')}.` });
+  return { titulo: txt(json?.titulo_serie), arco: txt(json?.arco), promesa: txt(json?.promesa_final), episodios, problemas, ok: !problemas.some((p) => p.nivel === 'error') };
+}

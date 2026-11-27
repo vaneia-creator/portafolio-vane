@@ -3,13 +3,15 @@
 
 import { h, btn, note, fmt, table, link, empty } from './dom.js';
 import { db, getSettings } from '../services/store.js';
-import { addReelsByUrl, addUploadedVideo, desglosar, replicarExacto, ESTUDIO } from '../pipeline.js';
+import { addReelsByUrl, addUploadedVideo, desglosar, replicarExacto, ESTUDIO, proyectoNeutro, asegurarTraduccion, generarPromptsIA } from '../pipeline.js';
+import { MODELOS_VIDEO } from '../core/config.js';
 import { NETWORKS } from '../core/config.js';
 import { renderOutput } from './view-generator.js';
 
 const nombreReel = (r, cre) => (r.plataforma === 'archivo' ? `Tu archivo: ${r.nombre_archivo}` : `@${cre?.handle || '—'} · ${fmt.fecha(r.posted_at)}`);
 
-export function renderDesglose(v) {
+export function renderDesglose(v, trad) {
+  const tt = (t) => trad?.tomas?.[t.id] || {};
   return h('div', {},
     h('div', { class: 'kpis' },
       [['Tipo', v.tipo_contenido || '—'], ['Emoción', v.emocion || '—'], ['Ritmo', v.cortes_por_10s == null ? '—' : `${fmt.d(v.cortes_por_10s, 1)} cortes / 10 s`], ['Audio', v.audio_tendencia || v.musica || '—']]
@@ -27,8 +29,8 @@ export function renderDesglose(v) {
     table([
       { h: 'Paso', v: (t) => h('span', {}, h('b', {}, t.id), h('br'), h('span', { class: 'mono' }, `${t.t_inicio_s}–${t.t_fin_s} s`), t.funcion_narrativa ? [h('br'), h('span', { class: 'pill' }, t.funcion_narrativa)] : null) },
       { h: 'Qué pasa', wrap: true, v: (t) => h('span', {}, t.plano ? h('b', {}, `${t.plano}. `) : null, t.que_se_ve || '—') },
-      { h: 'Texto en pantalla', wrap: true, v: (t) => (t.texto_en_pantalla ? `«${t.texto_en_pantalla}»` : '—') },
-      { h: 'Se dice / se oye', wrap: true, v: (t) => [t.voz ? `«${t.voz}»` : null, t.audio].filter(Boolean).join(' · ') || '—' },
+      { h: 'Texto en pantalla', wrap: true, v: (t) => (t.texto_en_pantalla ? h('span', {}, tt(t).pantalla_es && tt(t).pantalla_es !== t.texto_en_pantalla ? [h('b', {}, `«${tt(t).pantalla_es}»`), h('br'), h('span', { class: 'muted' }, `original: «${t.texto_en_pantalla}»`)] : `«${t.texto_en_pantalla}»`) : '—') },
+      { h: 'Se dice / se oye', wrap: true, v: (t) => h('span', {}, tt(t).dice_es ? [h('b', {}, `«${tt(t).dice_es}»`), h('br'), h('span', { class: 'muted' }, `original: «${t.voz || ''}»`)] : t.voz ? `«${t.voz}»` : null, t.audio ? [h('br'), t.audio] : null) },
       { h: 'Edición', wrap: true, v: (t) => t.edicion || '—' },
       { h: 'Por qué funciona', wrap: true, v: (t) => t.por_que_funciona || '—' },
     ], v.tomas),
@@ -40,9 +42,12 @@ export async function viewReplicar(app) {
   const s = getSettings();
   const out = [];
   const st = (app.rep ||= { enlace: '', reelId: null, gancho: false, objetivo: '', red: 'instagram', variaciones: 3 });
-  const [reels, creators, trans, outputs] = await Promise.all([db.byProject('reels', p.id), db.byProject('creators', p.id), db.byProject('transcripts', p.id), db.byProject('outputs', p.id)]);
+  const [reels, creators, trans, outputs, projects] = await Promise.all([db.all('reels'), db.all('creators'), db.all('transcripts'), db.byProject('outputs', p.id), db.all('projects')]);
   const cre = new Map(creators.map((c) => [c.id, c]));
-  const elegibles = reels.filter((r) => r.elegido || trans.some((t) => t.reel_id === r.id)).sort((a, b) => String(b.captured_at).localeCompare(String(a.captured_at)));
+  const proj = new Map(projects.map((x) => [x.id, x.tema]));
+  // Cualquier video ya analizado (de esta sección o de tus proyectos) se reutiliza sin volver a transcribir.
+  const conAnalisis = new Set(trans.filter((t) => t.visual || t.words?.length).map((t) => t.reel_id));
+  const elegibles = reels.filter((r) => conAnalisis.has(r.id) || (r.project_id === p.id && r.elegido)).sort((a, b) => String(b.captured_at).localeCompare(String(a.captured_at)));
   const faltan = [!s.keys.apify && 'Apify', !s.keys.groq && 'Groq', !s.keys.gemini && 'Gemini'].filter(Boolean);
 
   // --- 1. Traer el video ---
@@ -73,9 +78,9 @@ export async function viewReplicar(app) {
         });
       }),
       btn('Subir un video de tu equipo', () => file.click(), 'alt'), file),
-    elegibles.length ? h('div', { class: 'row' }, h('label', { class: 'field' }, h('span', {}, 'O elige uno que ya desglosaste'),
+    elegibles.length ? h('div', { class: 'row' }, h('label', { class: 'field' }, h('span', {}, 'O elige uno que ya transcribiste o desglosaste (no se vuelve a transcribir)'),
       (() => {
-        const sel = h('select', {}, h('option', { value: '' }, '— elige un video —'), elegibles.map((r) => h('option', { value: r.id, selected: st.reelId === r.id }, `${nombreReel(r, cre.get(r.creator_id))}${r.views != null ? ` · ${fmt.n(r.views)} vistas` : ''}${(r.caption || '').trim() ? ` · ${r.caption.trim().slice(0, 40)}` : ''}`)));
+        const sel = h('select', {}, h('option', { value: '' }, '— elige un video —'), elegibles.map((r) => h('option', { value: r.id, selected: st.reelId === r.id }, `${conAnalisis.has(r.id) ? '✓ ' : ''}${nombreReel(r, cre.get(r.creator_id))}${r.views != null ? ` · ${fmt.n(r.views)} vistas` : ''}${(r.caption || '').trim() ? ` · ${r.caption.trim().slice(0, 40)}` : ''}${r.project_id !== p.id ? ` · de «${proj.get(r.project_id) || 'proyecto'}»` : ''}`)));
         sel.addEventListener('change', () => { st.reelId = sel.value || null; app.render(); });
         return sel;
       })())) : null));
@@ -90,13 +95,16 @@ export async function viewReplicar(app) {
     h('h2', {}, 'Desglose paso a paso'),
     h('p', { class: 'hint' }, reel.url ? link(reel.url, nombreReel(reel, cre.get(reel.creator_id))) : nombreReel(reel, cre.get(reel.creator_id)), reel.views != null ? ` · ${fmt.n(reel.views)} vistas` : ''));
   if (!v) {
-    des.append(tr?.visual_error ? note('warn', `No se pudo desglosar: ${tr.visual_error}`) : empty('Este video aún no está desglosado.'),
-      h('div', { class: 'row' }, btn('Desglosar', () => app.run('Desglosar video', (log) => desglosar(p, reel, log, { forzar: true })))));
+    des.append(tr?.visual_error ? note('warn', `No se pudo desglosar: ${tr.visual_error}`) : empty(tr ? 'Este video ya está transcrito, pero aún no tiene el desglose visual toma a toma.' : 'Este video aún no está desglosado.'),
+      h('div', { class: 'row' }, btn('Desglosar', () => app.run('Desglosar video', (log) => desglosar(proyectoNeutro(reel), reel, log, { forzar: true })))));
     out.push(des);
     return out;
   }
-  if (!(v.desglose_v >= 2)) des.append(note('warn', 'Este análisis es anterior al desglose de entretenimiento (sin premisa, estructura ni "por qué funciona" de cada paso). ', btn('Desglosar de nuevo', () => app.run('Desglosar video', (log) => desglosar(p, reel, log, { forzar: true })), 'small')));
-  des.append(renderDesglose(v));
+  if (!(v.desglose_v >= 2)) des.append(note('warn', 'Este análisis es anterior al desglose de entretenimiento (sin premisa, estructura ni "por qué funciona" de cada paso). ', btn('Desglosar de nuevo', () => app.run('Desglosar video', (log) => desglosar(proyectoNeutro(reel), reel, log, { forzar: true })), 'small')));
+  const enOtroIdioma = tr.idioma && !/^(es|spa|spanish|español)/i.test(tr.idioma);
+  if (tr.traduccion) des.append(note('ok', `Traducido al español desde ${tr.traduccion.idioma_origen || tr.idioma || 'otro idioma'} (${tr.traduccion.por}).`));
+  else if (enOtroIdioma || !tr.idioma) des.append(h('div', { class: 'row' }, btn('Traducir al español', () => app.run('Traducir', (log) => asegurarTraduccion(reel, log, { forzar: true })), 'small alt'), enOtroIdioma ? h('span', { class: 'hint' }, `El audio está en ${tr.idioma}.`) : null));
+  des.append(renderDesglose(v, tr.traduccion));
   out.push(des);
 
   // --- 3. Réplica exacta + variaciones ---
@@ -128,5 +136,33 @@ export async function viewReplicar(app) {
     for (const o of mias) cont.append(renderOutput(o, async () => { if (confirm('¿Eliminar esta réplica?')) { await db.del('outputs', o.id); await app.render(); } }));
     out.push(cont);
   }
+  const exactas = mias.filter((o) => o.tipo === 'replica_exacta');
+  if (exactas.length) {
+    const sel = (app.rep.ia ||= { salida: exactas[0].id, opcion: -1, modelo: 'seedance25', refs: 0 });
+    if (!exactas.some((o) => o.id === sel.salida)) Object.assign(sel, { salida: exactas[0].id, opcion: -1 });
+    const base = exactas.find((o) => o.id === sel.salida);
+    const opc = h('select', {}, h('option', { value: -1, selected: sel.opcion === -1 }, 'Réplica exacta'), base.contenido_json.variaciones.map((x, i) => h('option', { value: i, selected: sel.opcion === i }, `Variación ${i + 1}: ${x.titulo}`)));
+    opc.addEventListener('change', () => { sel.opcion = Number(opc.value); });
+    const mod = h('select', {}, Object.entries(MODELOS_VIDEO).map(([k, m]) => h('option', { value: k, selected: sel.modelo === k }, m.nombre)));
+    mod.addEventListener('change', () => { sel.modelo = mod.value; });
+    const refs = h('select', {}, [0, 1, 2, 3].map((n) => h('option', { value: n, selected: sel.refs === n }, n ? `${n} imagen(es) de referencia` : 'Sin imágenes de referencia')));
+    refs.addEventListener('change', () => { sel.refs = Number(refs.value); });
+    const versiones = exactas.length > 1 ? (() => { const x = h('select', {}, exactas.map((o) => h('option', { value: o.id, selected: o.id === sel.salida }, `Réplica del ${fmt.fechaHora(o.creado)}`))); x.addEventListener('change', () => { sel.salida = x.value; sel.opcion = -1; app.render(); }); return h('label', { class: 'field', style: 'flex:0 1 230px' }, h('span', {}, 'Réplica'), x); })() : null;
+    out.push(h('section', { class: 'card' },
+      h('h2', {}, 'Prompts para generar el video con IA'),
+      h('p', { class: 'hint' }, 'Confirma qué video quieres (la réplica exacta o una variación) y el modelo. La app agrupa las tomas en clips que el modelo puede generar y escribe un prompt corto por clip, siguiendo las reglas de ese modelo. Las reglas salen de guías publicadas por terceros, no de documentación oficial.'),
+      h('div', { class: 'row' }, versiones, h('label', { class: 'field', style: 'flex:1 1 220px' }, h('span', {}, 'Video confirmado'), opc), h('label', { class: 'field', style: 'flex:1 1 220px' }, h('span', {}, 'Modelo'), mod), h('label', { class: 'field', style: 'flex:1 1 200px' }, h('span', {}, 'Referencias'), refs)),
+      h('div', { class: 'row' }, btn('Generar prompts', () => {
+        if (!s.keys.groq && !s.keys.gemini) { alert('Falta la clave de Groq (Configuración).'); return; }
+        app.run('Prompts para IA', (log) => generarPromptsIA(sel.salida, sel.opcion, sel.modelo, sel.refs, log)).then(() => document.getElementById('promptsIA')?.scrollIntoView({ behavior: 'smooth' }));
+      }))));
+    const ps = outputs.filter((o) => o.tipo === 'prompts_ia' && o.reel_id === reel.id).sort((a, b) => (a.creado < b.creado ? 1 : -1));
+    if (ps.length) {
+      const cont = h('div', { id: 'promptsIA', style: 'display:grid;gap:1.2rem' });
+      for (const o of ps) cont.append(renderOutput(o, async () => { if (confirm('¿Eliminar estos prompts?')) { await db.del('outputs', o.id); await app.render(); } }));
+      out.push(cont);
+    }
+  }
+
   return out;
 }

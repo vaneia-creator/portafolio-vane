@@ -176,8 +176,8 @@ Devuelve: {"global": {…}, "tomas": [{…}]}`,
  * "Mi versión": misma estructura, visual, edición y tipo de enseñanza; contenido adaptado al servicio del usuario.
  * Las tomas, sus tiempos y la descripción del original los pone el código; el modelo solo escribe la versión nueva.
  */
-export function promptEspejo(project, red, reel, tomas, visual, anot, citas) {
-  const filas = tomas.map((t) => `${t.id} | ${t.t_inicio_s}–${t.t_fin_s} s | plano: ${t.plano || '—'} | se ve: ${t.que_se_ve || '—'} | texto en pantalla: "${t.texto_en_pantalla || ''}" | edición: ${t.edicion || '—'} | dice: "${t.dice || ''}" | función: ${t.funciones || '—'}`).join('\n');
+export function promptEspejo(project, red, reel, tomas, visual, anot, citas, rehacer = null) {
+  const filas = tomas.map((t) => `${t.id} | ${t.t_inicio_s}–${t.t_fin_s} s | plano: ${t.plano || '—'} | se ve: ${t.que_se_ve || '—'} | texto en pantalla: "${t.texto_en_pantalla || ''}" | edición: ${t.edicion || '—'} | dice: "${t.dice || ''}"${t.dice_es ? ` (en español: "${t.dice_es}")` : ''} | función: ${t.funciones || '—'}`).join('\n');
   const glob = visual
     ? `Formato: ${visual.formato || '—'}. Subtítulos: ${visual.subtitulos || 'no hay'}. Música: ${visual.musica || 'no hay'}. Gancho visual del primer segundo: ${visual.gancho_visual || '—'}. Ritmo: ${visual.cortes_por_10s ?? '—'} cortes cada 10 s. Qué enseña: ${visual.que_ensena || '—'}. Herramientas que aparecen: ${(visual.herramientas || []).map((x) => `${x.nombre} (${x.para_que})`).join('; ') || 'ninguna'}. Llamado a la acción: ${visual.llamado_accion || 'ninguno'}.`
     : 'No hay análisis visual de este reel: solo se conoce lo que se dice. Propón un plano y una edición coherentes con el texto y márcalo en "que_cambia".';
@@ -204,7 +204,7 @@ TAREA: escribe MI VERSIÓN de este reel.
 5. No copies frases del original: como máximo 4 palabras seguidas iguales.
 6. La última toma lleva el llamado a la acción hacia mi servicio (función CTA). Si el original tenía un CTA, usa el mismo formato.
 Para cada toma devuelve: "toma" (el id), "que_grabas" (qué grabo yo: mismo plano, con mis elementos), "edicion" (qué edición aplico, concreta), "texto_hablado", "texto_pantalla", "funcion" (uno de: ${Object.keys(TAXONOMY).join(', ')}), "que_cambia" (qué adapté respecto al original).
-Devuelve: {"filas": [{…}], "caption": "…", "actualizaciones": [{"original": "…", "actual": "…", "motivo": "…", "verificar": true}], "lista_de_grabacion": ["toma o recurso que debo grabar o preparar"], "que_ensena": "qué enseña mi versión en una frase"}`,
+${rehacer ? `\nVERSIÓN ACTUAL (la que hay que mejorar):\n${rehacer.actual}\n\nPROPUESTAS DEL USUARIO (aplícalas todas, manteniendo la misma estructura de tomas):\n${rehacer.propuestas}\n` : ''}\nDevuelve: {"filas": [{…}], "caption": "…", "actualizaciones": [{"original": "…", "actual": "…", "motivo": "…", "verificar": true}], "lista_de_grabacion": ["toma o recurso que debo grabar o preparar"], "que_ensena": "qué enseña mi versión en una frase"}`,
   };
 }
 
@@ -213,7 +213,7 @@ Devuelve: {"filas": [{…}], "caption": "…", "actualizaciones": [{"original": 
  * Con "gancho" activado, cada opción termina conectando con el objetivo del usuario.
  */
 export function promptReplicas(project, red, reel, tomas, visual, opciones) {
-  const filas = tomas.map((t) => `${t.id} | ${t.t_inicio_s}–${t.t_fin_s} s | ${t.funcion_narrativa || '—'} | plano: ${t.plano || '—'} | pasa: ${t.que_se_ve || '—'} | texto en pantalla: "${t.texto_en_pantalla || ''}" | edición: ${t.edicion || '—'} | audio: ${t.audio || '—'} | dice: "${t.dice || ''}"`).join('\n');
+  const filas = tomas.map((t) => `${t.id} | ${t.t_inicio_s}–${t.t_fin_s} s | ${t.funcion_narrativa || '—'} | plano: ${t.plano || '—'} | pasa: ${t.que_se_ve || '—'} | texto en pantalla: "${t.texto_en_pantalla || ''}" | edición: ${t.edicion || '—'} | audio: ${t.audio || '—'} | dice: "${t.dice || ''}"${t.dice_es ? ` (en español: "${t.dice_es}")` : ''}`).join('\n');
   const v = visual || {};
   const gancho = opciones.gancho
     ? `MODO GANCHO ACTIVADO: el video funciona como gancho de atención y al final se conecta con esto: "${opciones.objetivo}". Cada opción incluye "cta": una toma final (o un remate en la última toma) que une la situación del video con ese objetivo de forma natural (sin cortar el tono) y pide una acción concreta (comentar una palabra, escribir por mensaje, link en la bio, guardar…).`
@@ -248,7 +248,7 @@ Devuelve:
  * + variaciones del mismo formato. No usa tema, servicio ni audiencia de ningún proyecto.
  */
 export function promptReplicaExacta(red, reel, tomas, visual, opciones) {
-  const filas = tomas.map((t) => `${t.id} | ${t.t_inicio_s}–${t.t_fin_s} s | ${t.funcion_narrativa || '—'} | plano: ${t.plano || '—'} | pasa: ${t.que_se_ve || '—'} | texto en pantalla: "${t.texto_en_pantalla || ''}" | edición: ${t.edicion || '—'} | audio: ${t.audio || '—'} | dice: "${t.dice || ''}"`).join('\n');
+  const filas = tomas.map((t) => `${t.id} | ${t.t_inicio_s}–${t.t_fin_s} s | ${t.funcion_narrativa || '—'} | plano: ${t.plano || '—'} | pasa: ${t.que_se_ve || '—'} | texto en pantalla: "${t.texto_en_pantalla || ''}" | edición: ${t.edicion || '—'} | audio: ${t.audio || '—'} | dice: "${t.dice || ''}"${t.dice_es ? ` (en español: "${t.dice_es}")` : ''}`).join('\n');
   const v = visual || {};
   const gancho = opciones.gancho
     ? `CIERRE CON GANCHO: además del video, la réplica y cada variación terminan con un cierre corto que conecta con esto: "${opciones.objetivo}", sin romper el tono, y pide una acción concreta. Va en "cta".`
@@ -275,5 +275,64 @@ TAREA 2 · ${opciones.variaciones} VARIACIONES que pueden funcionar: mismo forma
 Devuelve:
 {"replica": {"resumen": "…", "necesitas": ["…"], "filas": [{"toma": "B1", "que_grabas": "…", "como_editar": "…", "consejo": "…"}], "cta": … o null, "caption": "…"},
  "variaciones": [{"titulo": "…", "idea": "…", "que_cambia": "…", "por_que_puede_funcionar": "…", "filas": [{"t_inicio_s": 0, "t_fin_s": 2, "que_grabas": "…", "que_pasa": "…", "texto_hablado": "…", "texto_pantalla": "…", "edicion": "…"}], "cta": {"que_grabas": "…", "texto_hablado": "…", "texto_pantalla": "…", "duracion_s": 3} o null, "caption": "…"}]}`,
+  };
+}
+
+/** Traduce al español lo que se dice y lo que se lee en cada toma (cuando el video está en otro idioma). */
+export function promptTraduccion(texto, tomas) {
+  return {
+    system: `Eres traductor audiovisual al español neutro. Traduces con naturalidad, conservando el tono, los juegos de palabras (adaptados) y el ritmo. ${REGLAS}`,
+    user: `Traduce al español.
+Texto completo: """${String(texto || '').slice(0, 4000)}"""
+Por toma:
+${tomas.map((t) => `${t.id} | dice: "${t.dice || t.voz || ''}" | texto en pantalla: "${t.texto_en_pantalla || ''}"`).join('\n')}
+Si un campo está vacío, déjalo vacío. Si ya está en español, cópialo igual.
+Devuelve: {"idioma_origen": "…", "texto_es": "…", "tomas": [{"id": "B1", "dice_es": "…", "pantalla_es": "…"}]}`,
+  };
+}
+
+/** Prompts cortos para generar con IA de video la opción elegida, siguiendo las reglas del modelo. */
+export function promptVideoIA(modelo, opcion, visual, clips, refs) {
+  const lineas = clips.map((c) => `CLIP ${c.n} (${c.duracion_s} s):\n` + c.filas.map((f) => `  ${f.toma || ''} ${f.t_inicio_s}–${f.t_fin_s} s | se ve: ${f.ve || '—'} | cámara/edición: ${f.edicion || '—'} | se dice: "${f.dice || ''}" | texto en pantalla: "${f.pantalla || ''}" | audio: ${f.audio || '—'}`).join('\n')).join('\n');
+  return {
+    system: `Eres experto en prompts para ${modelo.nombre}. Escribes prompts cortos y eficientes. ${REGLAS}`,
+    user: `Escribe un prompt por clip para generar este video con ${modelo.nombre}.
+Video: ${opcion.titulo}. ${opcion.resumen || ''}
+Formato del original: ${visual?.formato || '—'}. Estilo y ritmo: ${visual?.cortes_por_10s ?? '—'} cortes cada 10 s. Audio: ${visual?.audio_tendencia || visual?.musica || '—'}. Subtítulos: ${visual?.subtitulos || 'no'}.
+${lineas}
+
+Reglas de ${modelo.nombre}:
+${modelo.reglas.map((r) => `- ${r}`).join('\n')}
+- Referencias: ${refs > 0 ? `el usuario subirá ${refs} imagen(es) de referencia. ${modelo.referencias}` : 'sin imágenes de referencia: describe a cada personaje igual en todos los clips.'}
+- Formato vertical 9:16. Escribe el prompt en inglés (los modelos responden mejor), pero deja los diálogos en español, entre comillas.
+- No pongas en el video el texto de pantalla con faltas: si hay texto en pantalla, escríbelo exacto o indica que se añade en edición.
+Devuelve: {"personajes": [{"nombre": "…", "descripcion": "descripción visual fija para repetir en todos los clips"}], "clips": [{"clip": 1, "prompt": "…"}], "notas": ["consejo corto para generar o montar"]}`,
+  };
+}
+
+/** Serie de contenido coherente con un objetivo y una promesa, usando la ecuación de valor de Hormozi. */
+export function promptSerie(cfg, episodios, componentes) {
+  const eps = episodios.map((e) => `EPISODIO ${e.n} · ${e.fecha} (${e.dia}) · video base: ${e.nombre}
+  Formato: ${e.visual?.formato || '—'} | Premisa: ${e.visual?.premisa || '—'} | Estructura: ${e.visual?.estructura || '—'} | Giro: ${e.visual?.giro || '—'} | Emoción: ${e.visual?.emocion || '—'}
+  Por qué funciona: ${(e.visual?.por_que_funciona || []).join('; ') || '—'}
+  Tomas:
+${e.tomas.map((t) => `    ${t.id} ${t.t_inicio_s}–${t.t_fin_s} s | ${t.funcion_narrativa || '—'} | se ve: ${t.que_se_ve || '—'} | dice: "${t.dice_es || t.dice || ''}" | pantalla: "${t.pantalla_es || t.texto_en_pantalla || ''}"`).join('\n')}`).join('\n\n');
+  return {
+    system: `Eres estratega de contenido y guionista de series para redes. Usas la ecuación de valor de Alex Hormozi: Valor = (Resultado soñado × Probabilidad percibida de lograrlo) ÷ (Tiempo de espera × Esfuerzo y sacrificio). ${REGLAS}`,
+    user: `Crea una SERIE de ${episodios.length} episodios para ${cfg.red}.
+Objetivo de la serie: ${cfg.objetivo}
+Promesa: ${cfg.promesa}
+${cfg.audiencia ? `Audiencia: ${cfg.audiencia}\n` : ''}${cfg.nombre ? `Nombre de la serie propuesto: ${cfg.nombre}\n` : ''}
+Cada episodio se basa en un video que ya funcionó (en el orden y las fechas indicadas):
+${eps}
+
+Reglas:
+1. No dañes lo que hace funcionar a cada video: conserva su formato, sus tomas, su ritmo y el momento del giro. Indica en "que_no_tocar" qué se mantiene.
+2. Adapta lo mínimo para que la serie sea coherente con el objetivo y la promesa: cambia diálogos (indica la toma, la línea original y la nueva), personajes u otros detalles.
+3. Cada episodio mueve UNA variable de la ecuación de valor: "resultado" (sube el resultado soñado), "probabilidad" (sube la probabilidad percibida), "tiempo" (baja el tiempo de espera) o "esfuerzo" (baja el esfuerzo). Entre todos deben cubrir las cuatro si hay 4 episodios o más.
+4. Hilo conductor: cada episodio deja un gancho hacia el siguiente y el último cumple la promesa y cierra con el objetivo.
+Devuelve:
+{"titulo_serie": "…", "arco": "cómo avanza la serie en 2 o 3 frases", "promesa_final": "la promesa en una frase para el público",
+ "episodios": [{"n": 1, "titulo": "…", "rol_en_serie": "…", "ecuacion": {"componente": "${componentes.join('" | "')}", "como": "…"}, "que_no_tocar": "…", "adaptacion": {"dialogos": [{"toma": "B1", "original": "…", "nuevo": "…"}], "personajes": "…", "otros": "…"}, "gancho": "primera frase o imagen", "cta_siguiente": "cómo engancha con el próximo episodio", "caption": "…"}]}`,
   };
 }

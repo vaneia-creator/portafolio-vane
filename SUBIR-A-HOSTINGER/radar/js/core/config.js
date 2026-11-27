@@ -159,3 +159,46 @@ export const DEFAULT_MODELS = Object.freeze({
 });
 
 export const HEDGE_WORDS = ['tal vez', 'quizá', 'quizás', 'probablemente', 'posiblemente', 'a lo mejor', 'puede que'];
+
+// Reglas para escribir prompts de video con IA. Fuente: guías de terceros consultadas el 2026-11-27
+// (no hay documentación oficial publicada con estas reglas); la app lo indica junto a cada prompt.
+export const MODELOS_VIDEO = Object.freeze({
+  seedance25: {
+    nombre: 'Seedance 2.5 (ByteDance)',
+    maxClipS: 15,
+    palabras: [30, 80],
+    referencias: '@Image1, @Image2… (por orden de subida), cada una con un solo papel declarado: "@Image1 es la cara de Ana, solo su rostro". Con referencia de imagen, describe movimiento y cámara, no la apariencia que ya se ve.',
+    reglas: [
+      'Orden: sujeto y acción → escenario → estilo visual → cámara → audio. Quita lo que no haga falta.',
+      'Entre 30 y 80 palabras por prompt, en frases simples.',
+      'Cámara con un verbo concreto y su ritmo, ligada a un momento de la acción (por ejemplo: "slow dolly-in as she turns").',
+      'Varias tomas en un clip: bloques "Shot 1:", "Shot 2:" o tiempos "0-4s:". Añade "no on-screen shot numbers or timecodes".',
+      'Diálogo entre comillas dobles, diciendo quién lo dice y cómo. El audio (voz, ambiente, efectos) se genera junto con la imagen, con sincronía labial.',
+      'Mantén idéntica la descripción de cada personaje u objeto en todos los clips, o usa una imagen de referencia.',
+    ],
+    fuentes: ['https://www.kapwing.com/resources/how-to-prompt-seedance-2-5-a-guide-for-ai-video-creators/', 'https://seedance2-5.video/guide', 'https://fuser.studio/articles/seedance-2-5-prompt-guide', 'https://morphed.app/blog/seedance-2-5-prompts', 'https://www.photogptai.com/guides/how-to-prompt-seedance-2-5-video-model'],
+  },
+  omniflash12: {
+    nombre: 'Gemini Omni Flash 1.2 (Google)',
+    maxClipS: 15,
+    palabras: [30, 90],
+    referencias: '<IMAGE_REF_0>, <IMAGE_REF_1>… asignando un papel a cada imagen (personaje, objeto, lugar).',
+    reglas: [
+      'Orden: escena → sujeto → acción → movimiento de cámara → luz y ambiente → diálogo → sonido ambiente → formato y duración.',
+      'Empieza o termina con el formato: "10-second vertical video, 9:16". Clips de 3 a 15 segundos.',
+      'Cámara con nombre del movimiento y velocidad ("slow dolly back, eye level"). Di si es "single continuous shot, no cuts" o en qué segundo cae el corte; tiempos como "[0-3s]".',
+      'Diálogo: una línea por turno, "Speaker A: \\"…\\"", y di quién no habla.',
+      'Describe siempre el audio: si no lo haces, el modelo elige uno por su cuenta.',
+    ],
+    fuentes: ['https://www.aicut.pro/blog/gemini-omni-flash-1-2-practical-guide-short-form-creators', 'https://morphic.com/resources/how-to/gemini-omni-flash-1-2-guide', 'https://www.atlascloud.ai/blog/tips/gemini-omni-1.2-flash-multi-speaker-dialogue', 'https://runware.ai/docs/models/google-gemini-omni-flash-1-2/guides/prompting', 'https://ai.google.dev/gemini-api/docs/omni'],
+  },
+});
+
+// Ecuación de valor de Alex Hormozi: Valor = (Resultado soñado × Probabilidad percibida) ÷ (Tiempo de espera × Esfuerzo y sacrificio).
+export const HORMOZI = Object.freeze({
+  resultado: 'Sube el resultado soñado',
+  probabilidad: 'Sube la probabilidad percibida de lograrlo',
+  tiempo: 'Baja el tiempo de espera',
+  esfuerzo: 'Baja el esfuerzo y el sacrificio',
+});
+export const DIAS_SEMANA = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];

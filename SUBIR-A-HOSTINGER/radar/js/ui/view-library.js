@@ -2,7 +2,7 @@
 
 import { h, btn, input, fmt, table, link, empty, download, toCSV } from './dom.js';
 import { db } from '../services/store.js';
-import { renderOutput, textoReplicas, textoReplicaExacta } from './view-generator.js';
+import { renderOutput, textoReplicas, textoReplicaExacta, textoPromptsIA, textoSerie } from './view-generator.js';
 import { NETWORKS } from '../core/config.js';
 
 export async function viewLibrary(app) {
@@ -75,7 +75,7 @@ export async function viewLibrary(app) {
     seccionGuiones(app, outputs, proj, reels)];
 }
 
-const TIPO = { replica_exacta: 'Réplica exacta + variaciones', replicas: '3 réplicas + 2 variaciones', espejo: 'Mi versión de un reel', guion: 'Guion desde un dolor', servicio: 'Oferta · servicio', infoproducto: 'Oferta · infoproducto' };
+const TIPO = { serie: 'Serie de contenido', prompts_ia: 'Prompts para video IA', replica_exacta: 'Réplica exacta + variaciones', replicas: '3 réplicas + 2 variaciones', espejo: 'Mi versión de un reel', guion: 'Guion desde un dolor', servicio: 'Oferta · servicio', infoproducto: 'Oferta · infoproducto' };
 
 /** Todos los guiones, versiones y ofertas generados, de todos los proyectos. */
 function seccionGuiones(app, outputs, proj, reels) {
@@ -85,6 +85,8 @@ function seccionGuiones(app, outputs, proj, reels) {
   const reelDe = new Map(reels.map((r) => [r.id, r]));
   const textoPlano = (o) => {
     const c = o.contenido_json;
+    if (o.tipo === 'serie') return textoSerie(o);
+    if (o.tipo === 'prompts_ia') return textoPromptsIA(o);
     if (o.tipo === 'replica_exacta') return textoReplicaExacta(o);
     if (o.tipo === 'replicas') return textoReplicas(o);
     if (o.tipo === 'espejo') return [`${TIPO.espejo} · ${NETWORKS[o.red]?.nombre} · ${c.reel_url}`, c.que_ensena, ...c.filas.map((f) => `${f.toma} (${f.t_inicio_s}–${f.t_fin_s} s) | Grabas: ${f.que_grabas} | Edición: ${f.edicion} | Dices: ${f.texto_hablado} | Pantalla: ${f.texto_pantalla}`), `Caption: ${c.caption}`].filter(Boolean).join('\n');
@@ -99,7 +101,7 @@ function seccionGuiones(app, outputs, proj, reels) {
       { h: 'Fecha', v: (o) => fmt.fechaHora(o.creado) },
       { h: 'Tipo', v: (o) => `${TIPO[o.tipo] || o.tipo}${o.red ? ` · ${NETWORKS[o.red]?.nombre}` : ''}` },
       { h: 'Proyecto', wrap: true, v: (o) => proj.get(o.project_id)?.tema || '—' },
-      { h: 'Sobre', wrap: true, v: (o) => (o.tipo === 'espejo' || o.tipo === 'replicas' || o.tipo === 'replica_exacta' ? (reelDe.get(o.reel_id)?.caption || o.contenido_json.reel_url || '').slice(0, 70) : o.contenido_json.cluster || '—') },
+      { h: 'Sobre', wrap: true, v: (o) => (o.tipo === 'serie' ? o.contenido_json.titulo : o.tipo === 'prompts_ia' ? `${o.contenido_json.modelo_nombre} · ${o.contenido_json.titulo}` : o.tipo === 'espejo' || o.tipo === 'replicas' || o.tipo === 'replica_exacta' ? (reelDe.get(o.reel_id)?.caption || o.contenido_json.reel_url || '').slice(0, 70) : o.contenido_json.cluster || '—') },
       { h: '', v: (o) => btn(st.salida === o.id ? 'Cerrar' : 'Ver', () => { st.salida = st.salida === o.id ? null : o.id; app.render(); }, 'small alt') },
     ], lista) : empty('Aún no has generado guiones ni ofertas.'),
     abierto ? renderOutput(abierto) : null);

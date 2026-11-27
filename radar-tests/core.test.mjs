@@ -307,3 +307,25 @@ test('réplica exacta: el texto del original lo pone el código; variaciones val
   const g = validateReplicaExacta({ replica: { filas: [] }, variaciones: [vari] }, tomas, NETWORKS.instagram, true, 2);
   assert.equal(g.replica.ok, false); assert.equal(g.variaciones[0].ok, false); assert.equal(g.faltan_variaciones, 1);
 });
+
+test('series, clips para IA y traducción', async () => {
+  const V = await import('../SUBIR-A-HOSTINGER/radar/js/core/validate.js');
+  const { MODELOS_VIDEO, HORMOZI } = await import('../SUBIR-A-HOSTINGER/radar/js/core/config.js');
+  assert.deepEqual(V.fechasSerie('2026-11-27', [1, 3, 5], 4), ['2026-11-27', '2026-11-30', '2026-12-02', '2026-12-04']);
+  assert.deepEqual(V.fechasSerie('2026-11-27', [], 3), []);
+  assert.ok(V.esEspanol('spanish') && V.esEspanol('es') && !V.esEspanol('english') && !V.esEspanol(null));
+  const clips = V.agruparClips([{ toma: 'B1', t_inicio_s: 0, t_fin_s: 6 }, { toma: 'B2', t_inicio_s: 6, t_fin_s: 14 }, { toma: 'B3', t_inicio_s: 14, t_fin_s: 20 }, { toma: 'X', t_inicio_s: 5, t_fin_s: 2 }], 15);
+  assert.deepEqual(clips.map((c) => [c.n, c.duracion_s, c.filas.map((f) => f.toma)]), [[1, 14, ['B1', 'B2']], [2, 6, ['B3']]]);
+  const m = MODELOS_VIDEO.seedance25;
+  const p = V.validatePromptsIA({ personajes: [{ nombre: 'Ana', descripcion: 'pelo rizado' }, { nombre: '', descripcion: 'x' }], clips: [{ clip: 1, prompt: 'Woman runs, slow dolly-in. "¡Corre!"' }] }, clips, m);
+  assert.equal(p.ok, false); assert.match(p.problemas[0].msg, /Falta el prompt del clip 2/); assert.equal(p.clips[0].palabras, 5); assert.deepEqual(p.clips[0].tomas, ['B1', 'B2']); assert.equal(p.personajes.length, 1);
+  const comps = Object.keys(HORMOZI);
+  const base = [1, 2, 3, 4].map((n) => ({ n, fecha: `2026-12-0${n}`, tomas: [{ id: 'B1' }, { id: 'B2' }] }));
+  const ep = (n, comp) => ({ n, titulo: `E${n}`, ecuacion: { componente: comp, como: 'x' }, adaptacion: { dialogos: [{ toma: 'B2', original: 'a', nuevo: 'b' }, { toma: 'B9', nuevo: 'c' }] } });
+  const sv = V.validateSerie({ titulo_serie: 'S', episodios: [ep(1, 'resultado'), ep(2, 'probabilidad'), ep(3, 'tiempo'), ep(4, 'esfuerzo')] }, base, comps);
+  assert.equal(sv.ok, true); assert.equal(sv.episodios[0].dialogos.length, 1); assert.equal(sv.episodios[0].fecha, '2026-12-01');
+  assert.ok(sv.problemas.some((x) => /B9/.test(x.msg)));
+  const mal = V.validateSerie({ episodios: [ep(1, 'resultado'), ep(2, 'resultado'), ep(3, 'magia')] }, base, comps);
+  const msgs = mal.problemas.map((x) => x.msg).join('\n');
+  assert.equal(mal.ok, false); assert.match(msgs, /Falta el episodio 4/); assert.match(msgs, /no indica qué variable/); assert.match(msgs, /faltan probabilidad, tiempo, esfuerzo/);
+});

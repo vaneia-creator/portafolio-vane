@@ -2,7 +2,7 @@
 
 import { h, btn, note, input, fmt, table, link, empty, fnChip, etiquetaPill, download, toCSV } from './dom.js';
 import { db, getSettings, saveSettings } from '../services/store.js';
-import { ingestMetrics, ranking, analizarReel, crearMiVersion, addReelsByUrl, costoEstimado } from '../pipeline.js';
+import { ingestMetrics, ranking, analizarReel, crearMiVersion, addReelsByUrl, costoEstimado, asegurarTraduccion, guardarEdicionEspejo, rehacerEspejo } from '../pipeline.js';
 import { embedUrl } from '../core/normalize.js';
 import { TAXONOMY, NETWORKS, ACTORS } from '../core/config.js';
 import { renderOutput } from './view-generator.js';
@@ -200,7 +200,14 @@ export async function viewReels(app) {
         btn('Subir archivo de video', () => file.click(), 'alt'), file));
     if (t?.visual_error && !t.visual) der.append(note('warn', `Sin análisis visual: ${t.visual_error}`));
     if (t?.visual) der.append(h('h3', { class: 'sub3' }, 'Cómo está hecho (toma a toma)'), h('p', { class: 'hint' }, `Observado por ${t.visual.modelo} mirando el video.`), renderVisual(t.visual));
-    if (t?.texto) der.append(h('details', {}, h('summary', {}, 'Transcripción'), h('p', { class: 'hint' }, `${t.modelo} · ${t.idioma || '—'} · ${t.via}`), h('p', { style: 'margin-top:.4rem' }, t.texto)));
+    if (t?.texto) {
+      const otroIdioma = t.idioma && !/^(es|spa|spanish|español)/i.test(t.idioma);
+      der.append(h('details', { open: !!t.traduccion }, h('summary', {}, t.traduccion ? 'Transcripción (traducida al español)' : 'Transcripción'),
+        h('p', { class: 'hint' }, `${t.modelo} · ${t.idioma || '—'} · ${t.via}`),
+        t.traduccion ? [h('p', { style: 'margin-top:.4rem' }, h('b', {}, 'En español: '), t.traduccion.texto_es || '—'), h('p', { class: 'hint' }, h('b', {}, `Original (${t.traduccion.idioma_origen || t.idioma}): `), t.texto)]
+          : h('p', { style: 'margin-top:.4rem' }, t.texto),
+        !t.traduccion && otroIdioma ? h('div', { class: 'row noprint' }, btn('Traducir al español', () => app.run('Traducir', (log) => asegurarTraduccion(r, log, { forzar: true })), 'small alt')) : null));
+    }
     if (an.length) der.append(h('details', {}, h('summary', {}, `Por qué engancha (${an.length} segmentos)`), h('p', { class: 'hint' }, `Anotado por ${an[0].generado_por}. Texto y tiempos de la transcripción; la interpretación es del modelo.`), ...renderAnotaciones(an)));
     out.push(h('section', { class: 'card', id: 'reelDetail' },
       h('h2', {}, `Reel de @${creDe.get(r.creator_id)?.handle || '—'}`, fila ? [' · ', etiquetaPill(fila.etiqueta)] : null),
@@ -217,9 +224,42 @@ export async function viewReels(app) {
         der)));
     if (mias.length) {
       const cont = h('div', { id: 'miVersion', style: 'display:grid;gap:1.2rem' });
-      for (const o of mias) cont.append(renderOutput(o, async () => { if (confirm('¿Eliminar esta versión?')) { await db.del('outputs', o.id); await app.render(); } }));
+      for (const o of mias) cont.append(renderOutput(o, async () => { if (confirm('¿Eliminar esta versión?')) { await db.del('outputs', o.id); await app.render(); } }), editorEspejo(app, p, o));
       out.push(cont);
     }
   }
   return out;
+}
+
+/** Editar a mano "mi versión" o pedir que se rehaga con tus propuestas (misma estructura de tomas). */
+function editorEspejo(app, p, o) {
+  const c = o.contenido_json;
+  const cambios = c.filas.map(() => ({}));
+  const area = (i, campo, valor, alto = '3.2rem') => {
+    const t = h('textarea', { style: `min-height:${alto};font-size:.85rem`, 'aria-label': `${campo} de ${c.filas[i].toma}` }, valor || '');
+    t.addEventListener('input', () => { cambios[i][campo] = t.value; });
+    return t;
+  };
+  const cap = h('textarea', { style: 'min-height:4rem' }, c.caption || '');
+  const prop = h('textarea', { placeholder: 'Ej.: el gancho más directo; que la toma 2 muestre mi app en el móvil; cambia el ejemplo por una pastelería; tono más divertido…', style: 'min-height:5rem' });
+  return h('details', { class: 'card noprint' },
+    h('summary', {}, 'Editar este guion o rehacerlo con tus propuestas'),
+    h('h3', { class: 'sub3' }, 'Edítalo a mano'),
+    h('p', { class: 'hint' }, 'Cambia lo que quieras. Se guarda como una versión nueva (la anterior se conserva) y se vuelve a comprobar que no copie frases del original.'),
+    table([
+      { h: 'Toma', v: (f) => h('span', {}, h('b', {}, f.toma), h('br'), h('span', { class: 'mono' }, `${f.t_inicio_s}–${f.t_fin_s} s`)) },
+      { h: 'Qué grabas', wrap: true, v: (f) => area(c.filas.indexOf(f), 'que_grabas', f.que_grabas) },
+      { h: 'Edición', wrap: true, v: (f) => area(c.filas.indexOf(f), 'edicion', f.edicion) },
+      { h: 'Qué dices', wrap: true, v: (f) => area(c.filas.indexOf(f), 'texto_hablado', f.texto_hablado) },
+      { h: 'Texto en pantalla', wrap: true, v: (f) => area(c.filas.indexOf(f), 'texto_pantalla', f.texto_pantalla) },
+    ], c.filas),
+    h('label', { class: 'field', style: 'margin-top:.6rem' }, h('span', {}, 'Caption'), cap),
+    h('div', { class: 'row' }, btn('Guardar mis cambios', () => app.run('Guardar cambios', async () => { await guardarEdicionEspejo(o, cambios, cap.value); }))),
+    h('h3', { class: 'sub3' }, 'O dale tus propuestas y que lo rehaga'),
+    h('p', { class: 'hint' }, 'Escribe qué quieres cambiar. Se rehace con la misma estructura de tomas, el mismo visual y la misma edición del original.'),
+    h('div', { class: 'row' }, h('div', { class: 'field' }, prop)),
+    h('div', { class: 'row' }, btn('Rehacer con mis propuestas', () => {
+      if (!prop.value.trim()) { alert('Escribe tus propuestas.'); return; }
+      app.run('Rehacer guion', (log) => rehacerEspejo(p, o, prop.value, log));
+    })));
 }
