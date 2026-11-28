@@ -202,3 +202,8 @@ export const HORMOZI = Object.freeze({
   esfuerzo: 'Baja el esfuerzo y el sacrificio',
 });
 export const DIAS_SEMANA = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+
+// Estilo por defecto de los guiones: cotidiano y familiar para público general (editable en Configuración).
+export const ESTILO_DEFECTO = 'Cotidiano y familiar para público general: personas reales en lugares comunes (casa, cocina, tienda, oficina pequeña, coche, calle) con objetos del día a día (móvil, WhatsApp, cuaderno, café). Cuando el tema es inteligencia artificial o tecnología, muéstralo como lo vive una persona normal: el móvil en la mano, una conversación de chat, un resultado concreto (un cliente que responde, una venta, tiempo libre). Prohibido, salvo que salga en el video original: robots, androides, cerebros digitales, código o números en pantalla, hologramas, circuitos, interfaces futuristas, luces de neón y estética de ciencia ficción.';
+// Imágenes "tecnológicas" que no deben aparecer si no estaban en el original.
+export const IMAGENES_TECH = /\b(robots?|rob[oó]tic\w*|androides?|humanoides?|cyborgs?|hologram\w*|hologr[aá]fic\w*|circuitos?|c[oó]digo binario|l[ií]neas de c[oó]digo|c[oó]digo en pantalla|matrix|futurist\w*|ciencia ficci[oó]n|sci-?fi|ne[oó]n|cerebro digital|binari\w*)\b/gi;

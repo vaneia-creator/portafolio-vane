@@ -26,7 +26,7 @@ const page = await ctx.newPage();
 const errores = [];
 page.on('pageerror', (e) => errores.push(`pageerror: ${e.message}`));
 page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errores.push(`console: ${m.text()}`); });
-page.on('dialog', (d) => d.accept());
+page.on('dialog', (d) => (d.type() === 'prompt' ? d.accept('Mi guion de la pastelería') : d.accept()));
 
 const tab = (t) => page.click(`#tabs button:has-text("${t}")`);
 const idle = () => page.waitForFunction(() => !document.body.classList.contains('busy'), null, { timeout: 60000 });
@@ -161,7 +161,9 @@ await page.route('https://api.groq.com/openai/v1/chat/completions', (route) => {
     if (u.includes('PROPUESTAS DEL USUARIO')) { propuestasVistas++; assert.match(u, /pastelería/); assert.match(u, /VERSIÓN ACTUAL/); }
     const ids = [...u.matchAll(/^(B\d+) \| /gm)].map((x) => x[1]);
     assert.ok(ids.length >= 3, 'el prompt lista las tomas del original'); assert.match(u, /pantalla grabada/); assert.match(u, /Creo bots de WhatsApp/);
-    out = { filas: ids.map((id, k) => ({ toma: id, que_grabas: k === 1 ? 'Grabación de pantalla de mi panel de bots' : 'Primer plano a cámara', edicion: 'Corte seco y subtítulos palabra a palabra', texto_hablado: k === ids.length - 1 ? 'Escríbeme BOT y te monto el tuyo' : k === 1 ? 'Así contesta tu bot mientras duermes' : 'Si tu negocio responde tarde, pierdes ventas', texto_pantalla: k === 1 ? 'BOT 24/7' : '', funcion: k === ids.length - 1 ? 'CTA' : k === 1 ? 'ESP' : 'DOL', que_cambia: 'Herramienta y beneficio de mi servicio' })),
+    assert.match(u, /PERSONAJES DEL ORIGINAL[\s\S]*dueña de cafetería/); assert.match(u, /ESTILO OBLIGATORIO: Cotidiano y familiar[\s\S]*Prohibido[^.]*robots/);
+    const robot = u.includes('PROPUESTAS DEL USUARIO');
+    out = { personajes: [{ original: 'dueña de cafetería', tu_version: 'dueña de pastelería con delantal' }], filas: ids.map((id, k) => ({ toma: id, que_grabas: robot && k === 0 ? 'Un robot humanoide atiende el mostrador' : k === 1 ? 'Grabación de pantalla de mi panel de bots' : 'Primer plano a cámara', edicion: 'Corte seco y subtítulos palabra a palabra', texto_hablado: k === ids.length - 1 ? 'Escríbeme BOT y te monto el tuyo' : k === 1 ? 'Así contesta tu bot mientras duermes' : 'Si tu negocio responde tarde, pierdes ventas', texto_pantalla: k === 1 ? 'BOT 24/7' : '', funcion: k === ids.length - 1 ? 'CTA' : k === 1 ? 'ESP' : 'DOL', que_cambia: 'Herramienta y beneficio de mi servicio' })),
       caption: 'Tu negocio vende mientras duermes #ia #whatsapp', actualizaciones: [{ original: 'Herramienta Vieja 1.0', actual: 'Herramienta Nueva 3', motivo: 'la anterior se retiró', verificar: true }], lista_de_grabacion: ['Grabar pantalla del panel'], que_ensena: 'Cómo responde un bot de WhatsApp' };
   }
   else if (u.includes('RÉPLICA EXACTA')) {
@@ -190,7 +192,7 @@ await page.route('https://generativelanguage.googleapis.com/**', (route) => {
   assert.equal(u.searchParams.get('key'), 'gem_test'); assert.match(u.pathname, /gemini-flash-latest:generateContent$/);
   const b = req.postDataJSON(); const part = b.contents[0].parts[0].inlineData;
   assert.equal(part.mimeType, 'video/mp4'); assert.equal(Buffer.from(part.data, 'base64').length, 300000, 'el video llega completo a Gemini');
-  const out = { global: { tipo_contenido: 'entretenimiento', premisa: 'Pedir algo y que salga todo mal', estructura: 'expectativa → malentendido → reacción exagerada', giro: 'El barista entiende otra cosa', emocion: 'risa e identificación', por_que_funciona: ['Situación que todos vivimos', 'El giro llega en el segundo 2', 'La reacción final invita a etiquetar a alguien'], loop: 'La última frase conecta con la primera', audio_tendencia: 'Sonido de tendencia "oh no"', formato: 'Persona a cámara que alterna con grabación de pantalla', subtitulos: 'Palabra a palabra, amarillos, centro', musica: 'Lo-fi suave', gancho_visual: 'Señala a cámara con texto ERROR', que_ensena: 'Cómo escribir la primera frase', herramientas_mencionadas: [{ nombre: 'Herramienta Vieja 1.0', para_que: 'escribir' }], llamado_accion: 'Seguir la cuenta' },
+  const out = { global: { personajes: [{ rol: 'dueña de cafetería', descripcion: 'mujer de unos 35 años con delantal, detrás de la barra', como_habla: 'rápido y con humor' }], tipo_contenido: 'entretenimiento', premisa: 'Pedir algo y que salga todo mal', estructura: 'expectativa → malentendido → reacción exagerada', giro: 'El barista entiende otra cosa', emocion: 'risa e identificación', por_que_funciona: ['Situación que todos vivimos', 'El giro llega en el segundo 2', 'La reacción final invita a etiquetar a alguien'], loop: 'La última frase conecta con la primera', audio_tendencia: 'Sonido de tendencia "oh no"', formato: 'Persona a cámara que alterna con grabación de pantalla', subtitulos: 'Palabra a palabra, amarillos, centro', musica: 'Lo-fi suave', gancho_visual: 'Señala a cámara con texto ERROR', que_ensena: 'Cómo escribir la primera frase', herramientas_mencionadas: [{ nombre: 'Herramienta Vieja 1.0', para_que: 'escribir' }], llamado_accion: 'Seguir la cuenta' },
     tomas: [
       { t_inicio_s: 0, t_fin_s: 1.4, plano: 'primer plano a cámara', que_se_ve: 'Señala a cámara', texto_en_pantalla: 'EL ERROR', edicion: 'zoom rápido', audio: 'voz', voz: 'Si eres coach', funcion_narrativa: 'gancho', por_que_funciona: 'Promete un error que el espectador podría estar cometiendo' },
       { t_inicio_s: 1.4, t_fin_s: 10.8, plano: 'pantalla grabada del móvil', que_se_ve: 'Desplaza un perfil', texto_en_pantalla: 'Nadie te escribe', edicion: 'flecha y círculo', audio: 'voz y música', voz: '' },
@@ -247,7 +249,8 @@ assert.match(ver, /Tu versión para Instagram Reels/); assert.match(ver, /Misma 
 assert.match(ver, /pantalla grabada del móvil/); assert.match(ver, /Grabación de pantalla de mi panel de bots/); assert.match(ver, /Escríbeme BOT/);
 assert.match(ver, /Herramienta Vieja 1\.0 → Herramienta Nueva 3/); assert.match(ver, /Comprueba que sigan vigentes/);
 const det = await page.locator('#reelDetail').textContent();
-assert.match(det, /Cómo está hecho \(toma a toma\)/); assert.match(det, /Palabra a palabra, amarillos/); assert.match(det, /«EL ERROR»/); assert.match(det, /1,8 cortes \/ 10 s/);
+assert.match(ver, /Personajes \(se mantienen del original\)[\s\S]*dueña de pastelería con delantal/);
+assert.match(det, /Cómo está hecho \(toma a toma\)/); assert.match(det, /Personajes: dueña de cafetería/); assert.match(det, /Palabra a palabra, amarillos/); assert.match(det, /«EL ERROR»/); assert.match(det, /1,8 cortes \/ 10 s/);
 assert.match(await page.$$eval('#activityLog li', (l) => l.map((x) => x.textContent).join('\n')), /Video recibido en memoria \(0\.3 MB/);
 await page.locator('#reelDetail').screenshot({ path: `${SHOTS}/detalle.png` });
 await page.locator('#miVersion').screenshot({ path: `${SHOTS}/mi-version.png` });
@@ -273,7 +276,14 @@ await ed2.locator('summary').click();
 await ed2.locator('textarea[placeholder^="Ej.: el gancho más directo"]').fill('Cambia el ejemplo por una pastelería');
 await ed2.locator('button:has-text("Rehacer con mis propuestas")').click(); await page.waitForTimeout(200); await idle();
 assert.equal(propuestasVistas, 1); assert.equal(await page.locator('#miVersion > section').count(), 4);
-console.log('OK mi versión: se edita a mano y se rehace con mis propuestas, conservando las versiones anteriores');
+assert.match(await page.locator('#miVersion > section').first().textContent(), /B1: usa imágenes que no están en el original \(robot, humanoide\)/, 'se marca un robot que no estaba en el original');
+// Guardar lo editado en "Mis guiones"
+const ed3 = page.locator('#miVersion details:has-text("Editar este guion")').nth(1);
+await ed3.locator('summary').click();
+await ed3.locator('textarea[aria-label="texto_hablado de B1"]').fill('Frase para mi guion guardado');
+await ed3.locator('button:has-text("Guardar en Mis guiones")').click();
+await page.waitForSelector('button:has-text("✓ Guardado en Mis guiones")');
+console.log('OK mi versión: conserva personajes, estilo cotidiano (marca robots), se edita, se rehace con propuestas y se guarda en Mis guiones');
 
 // Opción 2: ranking de referentes
 await page.fill('section.card:has(h2:has-text("Opción 2")) input[type=number]', '36'); await page.keyboard.press('Tab'); await page.waitForTimeout(300);
@@ -382,6 +392,18 @@ await tab('Biblioteca');
 await page.waitForSelector('h2:has-text("Guiones, versiones y ofertas")');
 const lib = await page.locator('main').textContent();
 assert.match(lib, /Con video guardado \(3\)/); assert.match(lib, /Réplica exacta \+ variaciones/); assert.match(lib, /Desglosar y replicar \(aparte\)/); assert.match(lib, /Oferta guardada antes|Oferta · servicio/); assert.match(lib, /Mi versión de un reel/);
+// Mis guiones: abrir, editar, copiar y sacar prompts de video IA
+assert.match(lib, /Mis guiones \(1\)/); assert.match(lib, /Mi guion de la pastelería/);
+await page.click('#misGuiones button:has-text("Abrir y editar")');
+assert.equal(await page.locator('#misGuiones textarea[aria-label="texto_hablado de B1"]').inputValue(), 'Frase para mi guion guardado');
+await page.fill('#misGuiones textarea[aria-label="texto_pantalla de B2"]', 'NUEVO TEXTO');
+await page.click('#misGuiones button:has-text("Guardar cambios")'); await page.waitForTimeout(200); await idle();
+await page.reload(); await tab('Biblioteca'); await page.waitForSelector('#misGuiones'); await page.click('#misGuiones button:has-text("Abrir y editar")');
+assert.equal(await page.locator('#misGuiones textarea[aria-label="texto_pantalla de B2"]').inputValue(), 'NUEVO TEXTO', 'los cambios quedan guardados');
+await page.locator('#misGuiones select').nth(0).selectOption('omniflash12');
+await page.click('#misGuiones button:has-text("Generar prompts")'); await page.waitForTimeout(200); await idle();
+assert.match(await page.locator('#misGuiones').textContent(), /Prompts para Gemini Omni Flash 1\.2[\s\S]*Mi guion de la pastelería/);
+console.log('OK Mis guiones: se guarda con nombre, se edita y se guarda, se copia y genera prompts de video IA');
 await page.locator('section.card:has(h2:has-text("Guiones, versiones y ofertas")) tr:has-text("Mi versión de un reel") button:has-text("Ver")').first().click();
 await page.waitForSelector('section.card:has(h2:has-text("Tu versión para"))');
 await page.screenshot({ path: `${SHOTS}/biblioteca.png`, fullPage: true });

@@ -1,7 +1,7 @@
 // Validadores anti-invención. Todo lo que devuelve el LLM se comprueba contra el texto real
 // (transcripción o comentario). Lo que no se puede comprobar se descarta y se informa.
 
-import { TAXONOMY_CODES, HEDGE_WORDS } from './config.js';
+import { TAXONOMY_CODES, HEDGE_WORDS, IMAGENES_TECH } from './config.js';
 
 export function normText(s) {
   return String(s ?? '')
@@ -235,7 +235,8 @@ export function buildVisual(json, durS) {
     tipo_contenido: txt(g.tipo_contenido), premisa: txt(g.premisa), estructura: txt(g.estructura), giro: txt(g.giro), emocion: txt(g.emocion),
     loop: txt(g.loop), audio_tendencia: txt(g.audio_tendencia),
     por_que_funciona: (Array.isArray(g.por_que_funciona) ? g.por_que_funciona : []).map(txt).filter(Boolean).slice(0, 8),
-    desglose_v: 2,
+    personajes: (Array.isArray(g.personajes) ? g.personajes : []).map((p) => ({ rol: txt(p?.rol), descripcion: txt(p?.descripcion), como_habla: txt(p?.como_habla) })).filter((p) => p.rol || p.descripcion).slice(0, 8),
+    desglose_v: 3, // 3 = incluye personajes
     herramientas: (Array.isArray(g.herramientas_mencionadas) ? g.herramientas_mencionadas : [])
       .map((x) => ({ nombre: txt(x?.nombre), para_que: txt(x?.para_que) })).filter((x) => x.nombre).slice(0, 15),
     cortes_por_10s: fin ? r1((tomas.length / fin) * 10) : null,
@@ -262,6 +263,8 @@ export function validateEspejo(json, tomas, red, fuentesTexto) {
     }
     const h = hedges(`${fila.texto_hablado} ${fila.texto_pantalla}`);
     if (h.length) problemas.push({ nivel: 'aviso', msg: `${t.id}: lenguaje dubitativo (${h.join(', ')}).` });
+    const tech = imagenesTech(`${fila.que_grabas} ${fila.edicion} ${fila.texto_pantalla} ${fila.texto_hablado}`, textoOriginalTomas(tomas));
+    if (tech.length) problemas.push({ nivel: 'error', msg: `${t.id}: usa imágenes que no están en el original (${tech.join(', ')}). Debe verse cotidiano: pulsa "Rehacer con mis propuestas" o edítalo.` });
     filas.push(fila);
   }
   const ids = new Set(tomas.map((t) => t.id));
@@ -373,6 +376,8 @@ export function validateReplicaExacta(json, tomas, red, gancho, nVar) {
     if (fv.length < 2) pr.push({ nivel: 'error', msg: `${etiqueta}: no tiene tomas con tiempos válidos.` });
     const dur = fv.length ? fv[fv.length - 1].t_fin_s : 0;
     if (dur > red.limites.duracionMaxS) pr.push({ nivel: 'error', msg: `${etiqueta}: dura ${dur} s (máximo ${red.limites.duracionMaxS} s en ${red.nombre}).` });
+    const tech = imagenesTech(fv.map((f) => `${f.que_grabas} ${f.que_pasa} ${f.edicion} ${f.texto_pantalla}`).join(' '), textoOriginalTomas(tomas));
+    if (tech.length) pr.push({ nivel: 'error', msg: `${etiqueta}: usa imágenes que no están en el original (${tech.join(', ')}).` });
     const c = revisarCta(x?.cta, gancho, etiqueta, pr);
     const cap = txt(x?.caption);
     revisarCaption(cap, red, etiqueta, pr);
@@ -398,7 +403,7 @@ export function agruparClips(filas, maxS) {
 }
 
 /** Revisa los prompts de video: uno por clip, largo dentro del rango del modelo y sin lenguaje dubitativo. */
-export function validatePromptsIA(json, clips, modelo) {
+export function validatePromptsIA(json, clips, modelo, original = '') {
   const problemas = [];
   const recibidos = Array.isArray(json?.clips) ? json.clips : [];
   const porN = new Map(recibidos.map((c) => [Number(c?.clip), c]));
@@ -410,6 +415,7 @@ export function validatePromptsIA(json, clips, modelo) {
     if (palabras > modelo.palabras[1] * 1.5) problemas.push({ nivel: 'aviso', msg: `Clip ${c.n}: ${palabras} palabras (recomendado ${modelo.palabras[0]}–${modelo.palabras[1]}).` });
     if (c.duracion_s > modelo.maxClipS) problemas.push({ nivel: 'aviso', msg: `Clip ${c.n}: dura ${c.duracion_s} s y ${modelo.nombre} genera clips de hasta ${modelo.maxClipS} s; divídelo al generar.` });
     const hd = hedges(prompt); if (hd.length) problemas.push({ nivel: 'aviso', msg: `Clip ${c.n}: lenguaje dubitativo (${hd.join(', ')}).` });
+    const tech = imagenesTech(prompt, original); if (tech.length) problemas.push({ nivel: 'error', msg: `Clip ${c.n}: describe imágenes que no están en el video (${tech.join(', ')}). Vuelve a generarlo.` });
     return { n: c.n, t_inicio_s: c.t_inicio_s, t_fin_s: c.t_fin_s, duracion_s: c.duracion_s, tomas: c.filas.map((f) => f.toma).filter(Boolean), prompt, palabras };
   });
   const personajes = (Array.isArray(json?.personajes) ? json.personajes : []).map((p) => ({ nombre: txt(p?.nombre), descripcion: txt(p?.descripcion) })).filter((p) => p.nombre && p.descripcion).slice(0, 8);
@@ -444,6 +450,8 @@ export function validateSerie(json, episodiosBase, componentes) {
       .map((d) => ({ toma: String(d?.toma || '').trim().toUpperCase(), original: txt(d?.original), nuevo: txt(d?.nuevo) }))
       .filter((d) => d.nuevo && (ids.has(d.toma) || (problemas.push({ nivel: 'aviso', msg: `Episodio ${b.n}: un cambio de diálogo apunta a una toma que no existe (${d.toma || 'sin toma'}); se descartó.` }), false)));
     const hd = hedges(JSON.stringify(e)); if (hd.length) problemas.push({ nivel: 'aviso', msg: `Episodio ${b.n}: lenguaje dubitativo (${hd.join(', ')}).` });
+    const tech = imagenesTech(`${e?.adaptacion?.personajes || ''} ${e?.adaptacion?.otros || ''} ${(e?.adaptacion?.dialogos || []).map((d) => d?.nuevo).join(' ')}`, textoOriginalTomas(b.tomas));
+    if (tech.length) problemas.push({ nivel: 'aviso', msg: `Episodio ${b.n}: propone imágenes que no están en el video (${tech.join(', ')}).` });
     return { ...b, titulo: txt(e?.titulo) || `Episodio ${b.n}`, rol: txt(e?.rol_en_serie), componente: componentes.includes(comp) ? comp : null, como: txt(e?.ecuacion?.como),
       no_tocar: txt(e?.que_no_tocar), dialogos, personajes: txt(e?.adaptacion?.personajes), otros: txt(e?.adaptacion?.otros), gancho: txt(e?.gancho), cta: txt(e?.cta_siguiente), caption: txt(e?.caption) };
   });
@@ -452,3 +460,15 @@ export function validateSerie(json, episodiosBase, componentes) {
   if (faltan.length && episodios.length >= componentes.length) problemas.push({ nivel: 'aviso', msg: `La serie no trabaja todas las variables de la ecuación: faltan ${faltan.join(', ')}.` });
   return { titulo: txt(json?.titulo_serie), arco: txt(json?.arco), promesa: txt(json?.promesa_final), episodios, problemas, ok: !problemas.some((p) => p.nivel === 'error') };
 }
+
+/** Palabras de imaginería "tecnológica" (robots, código, hologramas…) que aparecen en `texto` y no en el original. */
+export function imagenesTech(texto, original) {
+  const orig = normText(original);
+  const vistas = new Set();
+  for (const m of String(texto || '').matchAll(IMAGENES_TECH)) {
+    const w = m[0].toLowerCase();
+    if (!orig.includes(normText(w))) vistas.add(w);
+  }
+  return [...vistas];
+}
+export const textoOriginalTomas = (tomas) => tomas.map((t) => [t.plano, t.que_se_ve, t.texto_en_pantalla, t.edicion, t.voz, t.dice].filter(Boolean).join(' ')).join(' ');

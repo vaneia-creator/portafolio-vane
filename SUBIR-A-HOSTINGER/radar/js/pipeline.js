@@ -2,7 +2,7 @@
 
 import { ACTORS, NETWORKS, formulaVersion, MODELOS_VIDEO, HORMOZI, DIAS_SEMANA } from './core/config.js';
 import * as N from './core/normalize.js';
-import { buildAnnotations, verifyPainItems, validateScript, hedges, normText, buildVisual, validateEspejo, wordsInRange, validateReplicas, validateReplicaExacta, esEspanol, agruparClips, validatePromptsIA, fechasSerie, validateSerie } from './core/validate.js';
+import { buildAnnotations, verifyPainItems, validateScript, hedges, normText, buildVisual, validateEspejo, wordsInRange, validateReplicas, validateReplicaExacta, esEspanol, textoOriginalTomas, agruparClips, validatePromptsIA, fechasSerie, validateSerie } from './core/validate.js';
 import { rankProject } from './core/virality.js';
 import { scoreClusters, topCitas, trendVerdict } from './core/pains.js';
 import * as P from './core/prompts.js';
@@ -277,7 +277,9 @@ export async function asegurarTraduccion(reel, onLog, { forzar = false } = {}) {
 export async function crearMiVersion(project, reel, redKey, onLog) {
   if (!project.nicho_usuario) throw new Error('Escribe tu servicio (lo que vendes) en la pestaña Proyecto: sin eso no se puede adaptar el reel.');
   let tr = await db.get('transcripts', reel.id);
-  if (!tr || (!tr.visual && getSettings().keys.gemini && !tr.visual_error)) {
+  const sinPersonajes = tr?.visual && (tr.visual.desglose_v || 0) < 3 && getSettings().keys.gemini;
+  if (sinPersonajes) onLog('Actualizo el análisis del video para incluir los personajes (uso el video guardado si existe).');
+  if (!tr || sinPersonajes || (!tr.visual && getSettings().keys.gemini && !tr.visual_error)) {
     await analizarReel(project, reel, { onLog });
     tr = await db.get('transcripts', reel.id);
   }
@@ -289,7 +291,7 @@ export async function crearMiVersion(project, reel, redKey, onLog) {
   const [menciones, clusters] = await Promise.all([db.byProject('pain_mentions', project.id), db.byProject('pain_clusters', project.id)]);
   const citas = menciones.filter((m) => m.cluster_id).sort((a, b) => b.intensidad - a.intensidad || (a.id < b.id ? -1 : 1)).slice(0, 6).map((m) => m.cita_corta);
   onLog(`Escribiendo tu versión para ${red.nombre} (${tomas.length} tomas)…`);
-  const r = await llmJSON({ ...P.promptEspejo(project, red, reel, tomas, tr.visual, anot, citas), maxTokens: 4500 }, onLog);
+  const r = await llmJSON({ ...P.promptEspejo(project, red, reel, tomas, tr.visual, anot, citas, null, getSettings().estilo), maxTokens: 4500 }, onLog);
   const fuentes = [tr.texto, reel.caption, ...tomas.map((t) => t.texto_en_pantalla), ...tomas.map((t) => t.voz)];
   const v = validateEspejo(r.json, tomas, red, fuentes);
   const act = (Array.isArray(r.json?.actualizaciones) ? r.json.actualizaciones : [])
@@ -301,6 +303,7 @@ export async function crearMiVersion(project, reel, redKey, onLog) {
       reel_url: reel.url, reel_views: reel.views, con_visual: !!tr.visual, visual_modelo: tr.visual?.modelo || null,
       formato: tr.visual?.formato || '', subtitulos: tr.visual?.subtitulos || '', musica: tr.visual?.musica || '', cortes_por_10s: tr.visual?.cortes_por_10s ?? null,
       filas: v.filas, caption: v.caption, actualizaciones: act,
+      personajes: (Array.isArray(r.json?.personajes) ? r.json.personajes : []).map((x) => ({ original: String(x?.original || '').trim(), tu_version: String(x?.tu_version || '').trim() })).filter((x) => x.original && x.tu_version).slice(0, 8),
       lista_de_grabacion: (Array.isArray(r.json?.lista_de_grabacion) ? r.json.lista_de_grabacion : []).map(String).filter(Boolean).slice(0, 20),
       que_ensena: String(r.json?.que_ensena || '').trim(), citas_usadas: citas.length, clusters: clusters.length,
       validacion: { ok: v.ok, problemas: v.problemas, duracion_s: v.duracion_s, hashtags: v.hashtags, caption_chars: v.caption.length },
@@ -498,13 +501,14 @@ export async function replicarExacto(reel, { red: redKey, gancho, objetivo, vari
   // Reutiliza el análisis que ya exista (de cualquier proyecto): solo analiza si el video no tiene desglose visual.
   let tr = await db.get('transcripts', reel.id);
   if (!tr?.visual) tr = await desglosar(proyectoNeutro(reel), reel, onLog);
+  else if ((tr.visual.desglose_v || 0) < 3 && getSettings().keys.gemini) { onLog('Actualizo el análisis para incluir los personajes (uso el video guardado si existe).'); tr = await desglosar(proyectoNeutro(reel), reel, onLog, { forzar: true }); }
   else onLog('Uso el desglose que ya tenías (sin volver a transcribir).');
   tr = (await asegurarTraduccion(reel, onLog)) || tr;
   const anot = (await db.byProject('annotations', reel.project_id)).filter((a) => a.reel_id === reel.id);
   const tomas = tomasDe(tr, anot);
   const red = NETWORKS[redKey];
   onLog(`Escribiendo cómo replicarlo exacto y ${variaciones} variaciones…`);
-  const r = await llmJSON({ ...P.promptReplicaExacta(red, reel, tomas, tr.visual, { gancho, objetivo: String(objetivo || '').trim(), variaciones }), maxTokens: 5000 }, onLog);
+  const r = await llmJSON({ ...P.promptReplicaExacta(red, reel, tomas, tr.visual, { gancho, objetivo: String(objetivo || '').trim(), variaciones, estilo: getSettings().estilo }), maxTokens: 5000 }, onLog);
   const v = validateReplicaExacta(r.json, tomas, red, gancho, variaciones);
   const out = {
     id: uid('out'), project_id: ESTUDIO.id, tipo: 'replica_exacta', red: redKey, reel_id: reel.id, creado: r.fecha,
@@ -537,7 +541,7 @@ export async function addUploadedVideo(project, file, onLog) {
 export async function desglosar(project, reel, onLog, { forzar = false } = {}) {
   if (!getSettings().keys.gemini) throw new Error('Falta la clave de Gemini (Configuración): es la que mira el video para desglosarlo.');
   const tr = await db.get('transcripts', reel.id);
-  if (!forzar && tr?.visual?.desglose_v >= 2) { onLog('Este video ya estaba desglosado.'); return tr; }
+  if (!forzar && tr?.visual?.desglose_v >= 3) { onLog('Este video ya estaba desglosado.'); return tr; }
   await analizarReel(project, reel, { onLog });
   const nuevo = await db.get('transcripts', reel.id);
   if (!nuevo?.visual) throw new Error(`No se pudo desglosar el video: ${nuevo?.visual_error || 'sin análisis visual'}.`);
@@ -570,12 +574,15 @@ export async function crearReplicas(project, reel, { red: redKey, gancho, objeti
 /** Prompts para generar con IA de video una opción (réplica exacta = -1, o el índice de una variación). */
 export async function generarPromptsIA(outputId, opcion, modeloKey, refs, onLog) {
   const o = await db.get('outputs', outputId);
-  if (!o || o.tipo !== 'replica_exacta') throw new Error('No se encontró la réplica.');
+  if (!o || !['replica_exacta', 'guion_guardado'].includes(o.tipo)) throw new Error('No se encontró el guion.');
   const modelo = MODELOS_VIDEO[modeloKey];
   const c = o.contenido_json;
-  const tr = await db.get('transcripts', o.reel_id);
+  const tr = o.reel_id ? await db.get('transcripts', o.reel_id) : null;
   let filas, titulo, resumen;
-  if (opcion < 0) {
+  if (o.tipo === 'guion_guardado') {
+    titulo = o.nombre; resumen = c.notas || '';
+    filas = c.filas.map((f, i) => ({ toma: f.toma || `T${i + 1}`, t_inicio_s: f.t_inicio_s, t_fin_s: f.t_fin_s, ve: f.que_grabas, edicion: f.edicion, dice: f.texto_hablado, pantalla: f.texto_pantalla, audio: '' }));
+  } else if (opcion < 0) {
     titulo = 'Réplica exacta'; resumen = c.replica.resumen;
     const tomasTr = tr ? tomasDe(tr, []) : [];
     filas = c.replica.filas.map((f) => {
@@ -593,8 +600,8 @@ export async function generarPromptsIA(outputId, opcion, modeloKey, refs, onLog)
   const clips = agruparClips(filas, modelo.maxClipS);
   if (!clips.length) throw new Error('Esta opción no tiene tomas con tiempos para convertir en prompts.');
   onLog(`Escribiendo ${clips.length} prompt(s) para ${modelo.nombre}…`);
-  const r = await llmJSON({ ...P.promptVideoIA(modelo, { titulo, resumen }, tr?.visual, clips, refs), maxTokens: 3500 }, onLog);
-  const v = validatePromptsIA(r.json, clips, modelo);
+  const r = await llmJSON({ ...P.promptVideoIA(modelo, { titulo, resumen }, tr?.visual, clips, refs, getSettings().estilo), maxTokens: 3500 }, onLog);
+  const v = validatePromptsIA(r.json, clips, modelo, [textoOriginalTomas(tr?.visual?.tomas || []), filas.map((f) => f.ve).join(' ')].join(' '));
   const out = { id: uid('out'), project_id: ESTUDIO.id, tipo: 'prompts_ia', red: o.red, reel_id: o.reel_id, origen_id: o.id, opcion, creado: r.fecha, generado_por: `${r.proveedor} · ${r.modelo}`,
     contenido_json: { modelo: modeloKey, modelo_nombre: modelo.nombre, titulo, refs, ...v, fuentes: modelo.fuentes } };
   await db.put('outputs', out);
@@ -626,11 +633,12 @@ export async function rehacerEspejo(project, o, propuestas, onLog) {
   const red = NETWORKS[o.red];
   const actual = o.contenido_json.filas.map((f) => `${f.toma}: grabas "${f.que_grabas}" | edición "${f.edicion}" | dices "${f.texto_hablado}" | pantalla "${f.texto_pantalla}"`).join('\n') + `\nCaption: ${o.contenido_json.caption}`;
   onLog('Rehaciendo tu versión con tus propuestas…');
-  const r = await llmJSON({ ...P.promptEspejo(project, red, reel, tomas, tr?.visual, anot, [], { actual, propuestas: String(propuestas).trim() }), maxTokens: 4500 }, onLog);
+  const r = await llmJSON({ ...P.promptEspejo(project, red, reel, tomas, tr?.visual, anot, [], { actual, propuestas: String(propuestas).trim() }, getSettings().estilo), maxTokens: 4500 }, onLog);
   const v = validateEspejo(r.json, tomas, red, [tr?.texto, reel?.caption, ...tomas.map((t) => t.texto_en_pantalla), ...tomas.map((t) => t.voz)]);
   const nuevo = { ...o, id: uid('out'), creado: r.fecha, generado_por: `${r.proveedor} · ${r.modelo}`, rehecho_de: o.id,
     contenido_json: { ...o.contenido_json, propuestas: String(propuestas).trim(), filas: v.filas, caption: v.caption,
       actualizaciones: (Array.isArray(r.json?.actualizaciones) ? r.json.actualizaciones : []).map((a) => ({ original: String(a?.original || '').trim(), actual: String(a?.actual || '').trim(), motivo: String(a?.motivo || '').trim() })).filter((a) => a.original && a.actual),
+      personajes: (Array.isArray(r.json?.personajes) ? r.json.personajes : []).map((x) => ({ original: String(x?.original || '').trim(), tu_version: String(x?.tu_version || '').trim() })).filter((x) => x.original && x.tu_version).slice(0, 8),
       lista_de_grabacion: (Array.isArray(r.json?.lista_de_grabacion) ? r.json.lista_de_grabacion : []).map(String).filter(Boolean).slice(0, 20),
       que_ensena: String(r.json?.que_ensena || o.contenido_json.que_ensena || '').trim(),
       validacion: { ok: v.ok, problemas: v.problemas, duracion_s: v.duracion_s, hashtags: v.hashtags, caption_chars: v.caption.length } } };
@@ -659,12 +667,35 @@ export async function crearSerie(cfg, reelIds, onLog) {
   const red = NETWORKS[cfg.red];
   onLog(`Diseñando la serie de ${episodios.length} episodios…`);
   const comps = Object.keys(HORMOZI);
-  const r = await llmJSON({ ...P.promptSerie({ ...cfg, red: red.nombre }, episodios, comps), maxTokens: 5500 }, onLog);
+  const r = await llmJSON({ ...P.promptSerie({ ...cfg, red: red.nombre, estilo: getSettings().estilo }, episodios, comps), maxTokens: 5500 }, onLog);
   const v = validateSerie(r.json, episodios.map(({ visual, ...e }) => ({ ...e, formato: visual?.formato || '' })), comps);
   const out = { id: uid('out'), project_id: ESTUDIO.id, tipo: 'serie', red: cfg.red, creado: r.fecha, generado_por: `${r.proveedor} · ${r.modelo}`,
     contenido_json: { nombre: cfg.nombre || '', objetivo: cfg.objetivo.trim(), promesa: cfg.promesa.trim(), audiencia: cfg.audiencia || '', inicio: cfg.inicio, dias: cfg.dias, ...v, titulo: v.titulo || cfg.nombre || 'Serie' } };
   await db.put('outputs', out);
   return out;
+}
+
+// ---------- Mis guiones ----------
+/** Guarda un guion (editado o generado) con nombre en "Mis guiones" para reutilizarlo en cualquier parte. */
+export async function guardarGuion({ nombre, red, origen, filas, caption, notas }) {
+  const limpio = (filas || []).map((f, i) => ({ toma: f.toma || `T${i + 1}`, t_inicio_s: Number(f.t_inicio_s) || 0, t_fin_s: Number(f.t_fin_s) || 0,
+    que_grabas: String(f.que_grabas || '').trim(), edicion: String(f.edicion || '').trim(), texto_hablado: String(f.texto_hablado || '').trim(), texto_pantalla: String(f.texto_pantalla || '').trim() }));
+  if (!limpio.length) throw new Error('El guion no tiene tomas.');
+  const out = { id: uid('gui'), project_id: ESTUDIO.id, tipo: 'guion_guardado', nombre: String(nombre || '').trim() || `Guion del ${new Date().toLocaleDateString('es-ES')}`,
+    red: red || 'instagram', reel_id: origen?.reel_id || null, creado: new Date().toISOString(), actualizado: new Date().toISOString(), generado_por: 'Mis guiones',
+    origen: origen || null, contenido_json: { filas: limpio, caption: String(caption || '').trim(), notas: String(notas || '').trim() } };
+  await db.put('outputs', out);
+  return out;
+}
+/** Actualiza un guion de "Mis guiones" (es tuyo: se edita en el mismo sitio). */
+export async function actualizarGuion(id, cambios) {
+  const o = await db.get('outputs', id);
+  if (!o || o.tipo !== 'guion_guardado') throw new Error('No se encontró el guion.');
+  const c = o.contenido_json;
+  const filas = c.filas.map((f, i) => ({ ...f, ...(cambios.filas?.[i] || {}) }));
+  const nuevo = { ...o, nombre: cambios.nombre?.trim() || o.nombre, actualizado: new Date().toISOString(), contenido_json: { ...c, filas, caption: cambios.caption ?? c.caption, notas: cambios.notas ?? c.notas } };
+  await db.put('outputs', nuevo);
+  return nuevo;
 }
 
 // ---------- M3: generador ----------

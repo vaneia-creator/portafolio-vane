@@ -1,7 +1,7 @@
 // Configuración: claves, prueba real de cada conexión, modelos, umbrales, consumo y respaldo.
 
 import { h, field, input, btn, note, fmt, download } from './dom.js';
-import { DEFAULT_THRESHOLDS, THRESHOLD_LABELS, DEFAULT_MODELS, DAILY_LIMITS, formulaVersion } from '../core/config.js';
+import { DEFAULT_THRESHOLDS, THRESHOLD_LABELS, DEFAULT_MODELS, DAILY_LIMITS, formulaVersion, ESTILO_DEFECTO } from '../core/config.js';
 import { getSettings, saveSettings, getCounters, db, storageOk, pedirPersistencia, exportZip, importBackup } from '../services/store.js';
 import { apifyAccount } from '../services/apify.js';
 import { testProveedor } from '../services/llm.js';
@@ -96,6 +96,14 @@ export async function viewConfig(app) {
     );
   }
   out.push(claves);
+
+  // --- Estilo ---
+  const est = h('textarea', { style: 'min-height:7rem', 'aria-label': 'Estilo de tus videos' }, s.estilo);
+  est.addEventListener('input', () => saveSettings({ estilo: est.value }));
+  out.push(h('section', { class: 'card' }, h('h2', {}, 'Estilo de tus videos'),
+    h('p', { class: 'hint' }, 'Se aplica a todo lo que genera la app: tus versiones, réplicas, variaciones, series y prompts para video IA. Además, la app marca para revisar cualquier guion que meta robots, código u hologramas que no estaban en el video original.'),
+    h('div', { class: 'row' }, h('div', { class: 'field' }, est)),
+    h('div', { class: 'row' }, btn('Restaurar estilo cotidiano', async () => { saveSettings({ estilo: ESTILO_DEFECTO }); await app.render(); }, 'alt'))));
 
   // --- Consumo ---
   const c = getCounters();

@@ -5,7 +5,7 @@ import { db, getSettings, saveSettings } from '../services/store.js';
 import { ingestMetrics, ranking, analizarReel, crearMiVersion, addReelsByUrl, costoEstimado, asegurarTraduccion, guardarEdicionEspejo, rehacerEspejo } from '../pipeline.js';
 import { embedUrl } from '../core/normalize.js';
 import { TAXONOMY, NETWORKS, ACTORS } from '../core/config.js';
-import { renderOutput } from './view-generator.js';
+import { renderOutput, botonGuardarGuion } from './view-generator.js';
 
 function marcar(texto, gatillos) {
   let partes = [texto];
@@ -39,6 +39,7 @@ export function renderVisual(v) {
         .map(([k, x]) => h('div', { class: 'kpi' }, h('b', { style: 'font-size:.95rem' }, x), h('span', {}, k)))),
     v.gancho_visual ? h('p', { class: 'hint', style: 'margin-top:.5rem' }, `Gancho visual (primer segundo): ${v.gancho_visual}`) : null,
     v.que_ensena ? h('p', { class: 'hint' }, `Qué enseña: ${v.que_ensena}`) : null,
+    v.personajes?.length ? h('p', { class: 'hint' }, `Personajes: ${v.personajes.map((p) => `${p.rol}${p.descripcion ? ` (${p.descripcion})` : ''}`).join(' · ')}`) : null,
     v.herramientas?.length ? h('p', { class: 'hint' }, `Herramientas que aparecen: ${v.herramientas.map((x) => `${x.nombre}${x.para_que ? ` (${x.para_que})` : ''}`).join(' · ')}`) : null,
     table([
       { h: 'Toma', v: (t) => h('span', {}, h('b', {}, t.id), h('br'), h('span', { class: 'mono' }, `${t.t_inicio_s}–${t.t_fin_s} s`)) },
@@ -254,7 +255,9 @@ function editorEspejo(app, p, o) {
       { h: 'Texto en pantalla', wrap: true, v: (f) => area(c.filas.indexOf(f), 'texto_pantalla', f.texto_pantalla) },
     ], c.filas),
     h('label', { class: 'field', style: 'margin-top:.6rem' }, h('span', {}, 'Caption'), cap),
-    h('div', { class: 'row' }, btn('Guardar mis cambios', () => app.run('Guardar cambios', async () => { await guardarEdicionEspejo(o, cambios, cap.value); }))),
+    h('div', { class: 'row' }, btn('Guardar mis cambios', () => app.run('Guardar cambios', async () => { await guardarEdicionEspejo(o, cambios, cap.value); })),
+      botonGuardarGuion(() => ({ red: o.red, origen: { tipo: 'espejo', output_id: o.id, reel_id: o.reel_id, url: c.reel_url }, caption: cap.value, notas: c.que_ensena, filas: c.filas.map((f, i) => ({ ...f, ...cambios[i] })) }), `Mi versión editada · ${c.que_ensena || ''}`.slice(0, 60))),
+    h('p', { class: 'hint' }, '"Guardar mis cambios" crea una versión nueva aquí. "Guardar en Mis guiones" lo guarda con nombre en la Biblioteca para copiarlo, editarlo o sacar prompts de video IA cuando quieras.'),
     h('h3', { class: 'sub3' }, 'O dale tus propuestas y que lo rehaga'),
     h('p', { class: 'hint' }, 'Escribe qué quieres cambiar. Se rehace con la misma estructura de tomas, el mismo visual y la misma edición del original.'),
     h('div', { class: 'row' }, h('div', { class: 'field' }, prop)),

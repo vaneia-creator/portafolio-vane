@@ -168,6 +168,7 @@ Además, en "global":
 - "que_ensena": qué enseña o demuestra el reel, con sus pasos si los hay.
 - "herramientas_mencionadas": lista de {"nombre", "para_que"} con cada app, herramienta, plataforma o versión que se ve o se nombra.
 - "llamado_accion": qué pide al final, o "".
+- "personajes": lista de quienes aparecen, cada uno con "rol" (por ejemplo: "clienta", "dueño de la tienda", "narrador a cámara"), "descripcion" (tipo de persona, edad aproximada, aspecto, vestuario y lugar donde está) y "como_habla" (tono y forma de hablar).
 Devuelve: {"global": {…}, "tomas": [{…}]}`,
   };
 }
@@ -176,7 +177,7 @@ Devuelve: {"global": {…}, "tomas": [{…}]}`,
  * "Mi versión": misma estructura, visual, edición y tipo de enseñanza; contenido adaptado al servicio del usuario.
  * Las tomas, sus tiempos y la descripción del original los pone el código; el modelo solo escribe la versión nueva.
  */
-export function promptEspejo(project, red, reel, tomas, visual, anot, citas, rehacer = null) {
+export function promptEspejo(project, red, reel, tomas, visual, anot, citas, rehacer = null, estilo = '') {
   const filas = tomas.map((t) => `${t.id} | ${t.t_inicio_s}–${t.t_fin_s} s | plano: ${t.plano || '—'} | se ve: ${t.que_se_ve || '—'} | texto en pantalla: "${t.texto_en_pantalla || ''}" | edición: ${t.edicion || '—'} | dice: "${t.dice || ''}"${t.dice_es ? ` (en español: "${t.dice_es}")` : ''} | función: ${t.funciones || '—'}`).join('\n');
   const glob = visual
     ? `Formato: ${visual.formato || '—'}. Subtítulos: ${visual.subtitulos || 'no hay'}. Música: ${visual.musica || 'no hay'}. Gancho visual del primer segundo: ${visual.gancho_visual || '—'}. Ritmo: ${visual.cortes_por_10s ?? '—'} cortes cada 10 s. Qué enseña: ${visual.que_ensena || '—'}. Herramientas que aparecen: ${(visual.herramientas || []).map((x) => `${x.nombre} (${x.para_que})`).join('; ') || 'ninguna'}. Llamado a la acción: ${visual.llamado_accion || 'ninguno'}.`
@@ -196,6 +197,8 @@ MI NEGOCIO:
 - A quién se lo vendo: ${project.audiencia || 'no indicado'}
 - Red donde lo publico: ${red.nombre} (caption de ${red.limites.captionMax} caracteres como máximo${red.limites.hashtagsMax != null ? `, ${red.limites.hashtagsMax} hashtags como máximo` : ''}).
 ${citas.length ? `Frases reales de mi audiencia (usa su lenguaje cuando encaje):\n${citas.map((c) => `- "${c}"`).join('\n')}\n` : ''}
+${bloqueEstilo(estilo, visual)}
+
 TAREA: escribe MI VERSIÓN de este reel.
 1. Una fila por cada toma del original (${tomas.map((t) => t.id).join(', ')}), en el mismo orden. Cada toma conserva su duración, su tipo de plano, su edición y el mismo estilo de texto en pantalla.
 2. Mismo tipo de enseñanza: si el original enseña 3 pasos, el mío enseña 3 pasos; si demuestra una herramienta en pantalla, el mío demuestra en pantalla algo equivalente de mi servicio.
@@ -204,7 +207,7 @@ TAREA: escribe MI VERSIÓN de este reel.
 5. No copies frases del original: como máximo 4 palabras seguidas iguales.
 6. La última toma lleva el llamado a la acción hacia mi servicio (función CTA). Si el original tenía un CTA, usa el mismo formato.
 Para cada toma devuelve: "toma" (el id), "que_grabas" (qué grabo yo: mismo plano, con mis elementos), "edicion" (qué edición aplico, concreta), "texto_hablado", "texto_pantalla", "funcion" (uno de: ${Object.keys(TAXONOMY).join(', ')}), "que_cambia" (qué adapté respecto al original).
-${rehacer ? `\nVERSIÓN ACTUAL (la que hay que mejorar):\n${rehacer.actual}\n\nPROPUESTAS DEL USUARIO (aplícalas todas, manteniendo la misma estructura de tomas):\n${rehacer.propuestas}\n` : ''}\nDevuelve: {"filas": [{…}], "caption": "…", "actualizaciones": [{"original": "…", "actual": "…", "motivo": "…", "verificar": true}], "lista_de_grabacion": ["toma o recurso que debo grabar o preparar"], "que_ensena": "qué enseña mi versión en una frase"}`,
+${rehacer ? `\nVERSIÓN ACTUAL (la que hay que mejorar):\n${rehacer.actual}\n\nPROPUESTAS DEL USUARIO (aplícalas todas, manteniendo la misma estructura de tomas):\n${rehacer.propuestas}\n` : ''}\nDevuelve: {"personajes": [{"original": "personaje del original", "tu_version": "el mismo tipo de persona en tu versión"}], "filas": [{…}], "caption": "…", "actualizaciones": [{"original": "…", "actual": "…", "motivo": "…", "verificar": true}], "lista_de_grabacion": ["toma o recurso que debo grabar o preparar"], "que_ensena": "qué enseña mi versión en una frase"}`,
   };
 }
 
@@ -265,6 +268,7 @@ ${filas}
 
 Se publicará en ${red.nombre}.
 ${gancho}
+${bloqueEstilo(opciones.estilo, v)}
 
 TAREA 1 · RÉPLICA EXACTA: explica cómo recrear ESTE MISMO video, igual al original: mismo contenido, mismas tomas, mismos tiempos, misma edición. Para cada toma (${tomas.map((t) => t.id).join(', ')}), en orden:
 - "que_grabas": qué grabar o capturar exactamente para conseguir esa toma (encuadre, ángulo, acción, y si es un videojuego o una app: qué escena, modo, cámara o momento capturar).
@@ -292,7 +296,7 @@ Devuelve: {"idioma_origen": "…", "texto_es": "…", "tomas": [{"id": "B1", "di
 }
 
 /** Prompts cortos para generar con IA de video la opción elegida, siguiendo las reglas del modelo. */
-export function promptVideoIA(modelo, opcion, visual, clips, refs) {
+export function promptVideoIA(modelo, opcion, visual, clips, refs, estilo = '') {
   const lineas = clips.map((c) => `CLIP ${c.n} (${c.duracion_s} s):\n` + c.filas.map((f) => `  ${f.toma || ''} ${f.t_inicio_s}–${f.t_fin_s} s | se ve: ${f.ve || '—'} | cámara/edición: ${f.edicion || '—'} | se dice: "${f.dice || ''}" | texto en pantalla: "${f.pantalla || ''}" | audio: ${f.audio || '—'}`).join('\n')).join('\n');
   return {
     system: `Eres experto en prompts para ${modelo.nombre}. Escribes prompts cortos y eficientes. ${REGLAS}`,
@@ -304,6 +308,8 @@ ${lineas}
 Reglas de ${modelo.nombre}:
 ${modelo.reglas.map((r) => `- ${r}`).join('\n')}
 - Referencias: ${refs > 0 ? `el usuario subirá ${refs} imagen(es) de referencia. ${modelo.referencias}` : 'sin imágenes de referencia: describe a cada personaje igual en todos los clips.'}
+- Personajes del original (mantenlos idénticos en todos los clips): ${(visual?.personajes || []).map((p) => `${p.rol}: ${p.descripcion}`).join('; ') || 'los que se describen en las tomas'}.
+- Estilo: ${estilo || 'cotidiano y realista'}
 - Formato vertical 9:16. Escribe TODO el prompt en español (descripción, cámara, audio y diálogos); los diálogos van entre comillas.
 - No pongas en el video el texto de pantalla con faltas: si hay texto en pantalla, escríbelo exacto o indica que se añade en edición.
 Devuelve: {"personajes": [{"nombre": "…", "descripcion": "descripción visual fija para repetir en todos los clips"}], "clips": [{"clip": 1, "prompt": "…"}], "notas": ["consejo corto para generar o montar"]}`,
@@ -331,8 +337,22 @@ Reglas:
 2. Adapta lo mínimo para que la serie sea coherente con el objetivo y la promesa: cambia diálogos (indica la toma, la línea original y la nueva), personajes u otros detalles.
 3. Cada episodio mueve UNA variable de la ecuación de valor: "resultado" (sube el resultado soñado), "probabilidad" (sube la probabilidad percibida), "tiempo" (baja el tiempo de espera) o "esfuerzo" (baja el esfuerzo). Entre todos deben cubrir las cuatro si hay 4 episodios o más.
 4. Hilo conductor: cada episodio deja un gancho hacia el siguiente y el último cumple la promesa y cierra con el objetivo.
+5. Conserva los personajes de cada video (mismo tipo de persona, papel y lugar). Si cambias un personaje para dar continuidad, que siga siendo una persona común.
+6. Estilo: ${cfg.estilo || 'cotidiano y familiar'}
 Devuelve:
 {"titulo_serie": "…", "arco": "cómo avanza la serie en 2 o 3 frases", "promesa_final": "la promesa en una frase para el público",
  "episodios": [{"n": 1, "titulo": "…", "rol_en_serie": "…", "ecuacion": {"componente": "${componentes.join('" | "')}", "como": "…"}, "que_no_tocar": "…", "adaptacion": {"dialogos": [{"toma": "B1", "original": "…", "nuevo": "…"}], "personajes": "…", "otros": "…"}, "gancho": "primera frase o imagen", "cta_siguiente": "cómo engancha con el próximo episodio", "caption": "…"}]}`,
   };
+}
+
+/** Bloque común: personajes y esencia del original que no se tocan, más el estilo obligatorio del usuario. */
+export function bloqueEstilo(estilo, visual) {
+  const v = visual || {};
+  const pers = (v.personajes || []).length
+    ? v.personajes.map((p) => `- ${p.rol || 'personaje'}: ${p.descripcion}${p.como_habla ? ` (habla: ${p.como_habla})` : ''}`).join('\n')
+    : '- No hay ficha de personajes: tómalos de lo que "se ve" en cada toma.';
+  return `PERSONAJES DEL ORIGINAL (consérvalos: mismo tipo de persona, edad aproximada, papel, relación entre ellos, vestuario y lugar; solo cambia lo imprescindible para el tema):
+${pers}
+ESENCIA QUE NO SE TOCA: premisa "${v.premisa || '—'}", emoción "${v.emocion || '—'}", giro "${v.giro || '—'}", y el mismo tono, ritmo y nivel de cotidianidad del original.
+ESTILO OBLIGATORIO: ${estilo || 'cotidiano y familiar para público general.'}`;
 }

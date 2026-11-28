@@ -24,6 +24,7 @@ export function renderDesglose(v, trad) {
     v.gancho_visual ? h('p', { class: 'hint' }, h('b', {}, 'Primer segundo: '), v.gancho_visual) : null,
     v.loop ? h('p', { class: 'hint' }, h('b', {}, 'Loop: '), v.loop) : null,
     v.subtitulos ? h('p', { class: 'hint' }, h('b', {}, 'Subtítulos: '), v.subtitulos) : null,
+    v.personajes?.length ? h('div', {}, h('h3', { class: 'sub3' }, 'Personajes'), h('ul', {}, v.personajes.map((p) => h('li', {}, h('b', {}, `${p.rol || 'Personaje'}: `), p.descripcion, p.como_habla ? h('span', { class: 'muted' }, ` · habla: ${p.como_habla}`) : null)))) : null,
     v.por_que_funciona?.length ? h('div', {}, h('h3', { class: 'sub3' }, 'Por qué funciona'), h('ul', {}, v.por_que_funciona.map((x) => h('li', {}, x)))) : null,
     h('h3', { class: 'sub3' }, 'Paso a paso'),
     table([
@@ -100,7 +101,7 @@ export async function viewReplicar(app) {
     out.push(des);
     return out;
   }
-  if (!(v.desglose_v >= 2)) des.append(note('warn', 'Este análisis es anterior al desglose de entretenimiento (sin premisa, estructura ni "por qué funciona" de cada paso). ', btn('Desglosar de nuevo', () => app.run('Desglosar video', (log) => desglosar(proyectoNeutro(reel), reel, log, { forzar: true })), 'small')));
+  if (!(v.desglose_v >= 3)) des.append(note('warn', 'Este análisis es anterior a la versión actual (le faltan los personajes o el "por qué funciona" de cada paso). Se actualiza solo al replicar, o ahora: ', btn('Desglosar de nuevo', () => app.run('Desglosar video', (log) => desglosar(proyectoNeutro(reel), reel, log, { forzar: true })), 'small')));
   const enOtroIdioma = tr.idioma && !/^(es|spa|spanish|español)/i.test(tr.idioma);
   if (tr.traduccion) des.append(note('ok', `Traducido al español desde ${tr.traduccion.idioma_origen || tr.idioma || 'otro idioma'} (${tr.traduccion.por}).`));
   else if (enOtroIdioma || !tr.idioma) des.append(h('div', { class: 'row' }, btn('Traducir al español', () => app.run('Traducir', (log) => asegurarTraduccion(reel, log, { forzar: true })), 'small alt'), enOtroIdioma ? h('span', { class: 'hint' }, `El audio está en ${tr.idioma}.`) : null));

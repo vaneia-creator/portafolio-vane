@@ -4,6 +4,7 @@ import { h, btn, note, fmt, table, link, empty, fnChip, download } from './dom.j
 import { db } from '../services/store.js';
 import * as PL from '../pipeline.js';
 import { NETWORKS, HORMOZI } from '../core/config.js';
+import { guardarGuion } from '../pipeline.js';
 
 const TIPOS = { servicio: 'Servicio', infoproducto: 'Infoproducto', guion: 'Guion' };
 
@@ -24,6 +25,7 @@ function renderEspejo(o, borrar) {
     note(v.ok ? 'ok' : 'bad', v.ok ? `Misma estructura que el original: ${c.filas.length} tomas, ${v.duracion_s} s, sin frases copiadas, caption de ${v.caption_chars} caracteres y ${v.hashtags} hashtag(s).` : 'Revisa estos puntos (o pulsa "Crear otra versión"):',
       v.problemas.length ? h('ul', {}, v.problemas.map((x) => h('li', {}, `${x.nivel === 'error' ? 'Error' : 'Aviso'}: ${x.msg}`))) : null),
     c.que_ensena ? h('p', { style: 'margin-top:.6rem' }, h('b', {}, 'Qué enseña tu versión: '), c.que_ensena) : null,
+    c.personajes?.length ? h('div', {}, h('h3', { class: 'sub3' }, 'Personajes (se mantienen del original)'), table([{ h: 'En el original', wrap: true, v: (x) => h('span', { class: 'muted' }, x.original) }, { h: 'En tu versión', wrap: true, v: (x) => x.tu_version }], c.personajes)) : null,
     c.formato || c.subtitulos ? h('p', { class: 'hint' }, `Formato a copiar: ${c.formato || '—'} · Subtítulos: ${c.subtitulos || 'no hay'} · Música: ${c.musica || 'no hay'}${c.cortes_por_10s != null ? ` · Ritmo: ${fmt.d(c.cortes_por_10s, 1)} cortes cada 10 s` : ''}`) : null,
     table([
       { h: 'Toma', v: (f) => h('span', {}, h('b', {}, f.toma), h('br'), h('span', { class: 'mono' }, `${f.t_inicio_s}–${f.t_fin_s} s`), h('br'), f.funcion ? fnChip(f.funcion) : '') },
@@ -39,6 +41,7 @@ function renderEspejo(o, borrar) {
         h('ul', {}, c.actualizaciones.map((a) => h('li', {}, `${a.original} → ${a.actual}${a.motivo ? ` (${a.motivo})` : ''}`))))) : null,
     c.lista_de_grabacion.length ? h('div', {}, h('h3', { class: 'sub3' }, 'Qué grabar o preparar'), h('ul', {}, c.lista_de_grabacion.map((x) => h('li', {}, x)))) : null,
     h('div', { class: 'row noprint' },
+      botonGuardarGuion(() => ({ red: o.red, origen: { tipo: 'espejo', output_id: o.id, reel_id: o.reel_id, url: c.reel_url }, filas: c.filas, caption: c.caption, notas: c.que_ensena }), `Mi versión · ${c.que_ensena || ''}`.slice(0, 60)),
       btn('Copiar guion', async () => { try { await navigator.clipboard.writeText(texto()); alert('Guion copiado.'); } catch { download('mi-version.txt', texto(), 'text/plain'); } }, 'small alt'),
       btn('Descargar (.txt)', () => download('mi-version.txt', texto(), 'text/plain'), 'small alt'),
       onDeleteBtn(borrar)));
@@ -120,6 +123,8 @@ function renderReplicaExacta(o, borrar) {
       { h: 'Clave', wrap: true, v: (f) => f.consejo || '—' },
     ], filas),
     r.caption ? h('p', { class: 'hint', style: 'white-space:pre-wrap' }, h('b', {}, 'Caption: '), r.caption) : null,
+    h('div', { class: 'row noprint' }, botonGuardarGuion(() => ({ red: o.red, origen: { tipo: 'replica_exacta', output_id: o.id, reel_id: o.reel_id, url: c.reel_url }, caption: r.caption, notas: r.resumen,
+      filas: r.filas.map((f) => ({ toma: f.toma, t_inicio_s: f.t_inicio_s, t_fin_s: f.t_fin_s, que_grabas: f.que_grabas, edicion: f.como_editar || f.original?.edicion, texto_hablado: f.original?.dice_es || f.original?.dice || f.original?.voz || '', texto_pantalla: f.original?.pantalla_es || f.original?.texto_en_pantalla || '' })) }), `Réplica · ${r.resumen || ''}`.slice(0, 60))),
     h('h3', { class: 'sub3' }, `Variaciones que pueden funcionar (${c.variaciones.length})`),
     c.faltan_variaciones ? note('warn', `Llegaron ${c.variaciones.length} de las variaciones pedidas.`) : null);
   c.variaciones.forEach((v, i) => {
@@ -138,7 +143,9 @@ function renderReplicaExacta(o, borrar) {
         { h: 'Qué se dice', wrap: true, v: (f) => f.texto_hablado || '—' },
         { h: 'Texto en pantalla', wrap: true, v: (f) => (f.texto_pantalla ? `«${f.texto_pantalla}»` : '—') },
       ], fv) : null,
-      v.caption ? h('p', { class: 'hint' }, h('b', {}, 'Caption: '), v.caption) : null));
+      v.caption ? h('p', { class: 'hint' }, h('b', {}, 'Caption: '), v.caption) : null,
+      h('div', { class: 'row noprint' }, botonGuardarGuion(() => ({ red: o.red, origen: { tipo: 'variacion', output_id: o.id, reel_id: o.reel_id, url: c.reel_url }, caption: v.caption, notas: v.idea,
+        filas: [...v.filas, ...(v.cta ? [{ t_inicio_s: v.filas.at(-1)?.t_fin_s || 0, t_fin_s: (v.filas.at(-1)?.t_fin_s || 0) + (v.cta.duracion_s || 3), ...v.cta, toma: 'Cierre' }] : [])].map((f, k) => ({ toma: f.toma || `V${k + 1}`, ...f })) }), v.titulo))));
   });
   card.append(h('div', { class: 'row noprint' },
     btn('Copiar todo', async () => { try { await navigator.clipboard.writeText(textoReplicaExacta(o)); alert('Copiado.'); } catch { download('replica.txt', textoReplicaExacta(o), 'text/plain'); } }, 'small alt'),
@@ -151,6 +158,16 @@ export function textoPromptsIA(o) {
   const c = o.contenido_json;
   return [`PROMPTS · ${c.modelo_nombre} · ${c.titulo}`, ...c.personajes.map((p) => `Personaje ${p.nombre}: ${p.descripcion}`), '',
     ...c.clips.map((k) => `CLIP ${k.n} (${k.t_inicio_s}–${k.t_fin_s} s, ${k.duracion_s} s)\n${k.prompt}\n`), c.notas.length ? `Notas:\n${c.notas.map((n) => `- ${n}`).join('\n')}` : ''].join('\n');
+}
+
+/** Botón "Guardar en Mis guiones": pide un nombre y lo guarda para reutilizarlo en la Biblioteca. */
+export function botonGuardarGuion(datos, sugerido) {
+  return btn('Guardar en Mis guiones', async (e) => {
+    const nombre = prompt('Nombre para este guion:', sugerido || '');
+    if (nombre === null) return;
+    try { await guardarGuion({ ...datos(), nombre }); e.target.textContent = '✓ Guardado en Mis guiones (Biblioteca)'; e.target.disabled = true; }
+    catch (err) { alert(err.message); }
+  }, 'small');
 }
 
 function copiar(texto, nombre) {

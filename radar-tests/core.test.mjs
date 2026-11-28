@@ -279,7 +279,7 @@ test('réplicas: 3 fieles al formato toma a toma y 2 variaciones con tiempos; ga
   const { validateReplicas, buildVisual } = await import('../SUBIR-A-HOSTINGER/radar/js/core/validate.js');
   const v = buildVisual({ global: { tipo_contenido: 'entretenimiento', premisa: 'Pedir café', estructura: 'pedido → malentendido → reacción', por_que_funciona: ['identificación', '', 'giro'] },
     tomas: [{ t_inicio_s: 0, t_fin_s: 2, funcion_narrativa: 'gancho', por_que_funciona: 'sorpresa' }, { t_inicio_s: 2, t_fin_s: 6, funcion_narrativa: 'giro' }] }, 6);
-  assert.equal(v.desglose_v, 2); assert.deepEqual(v.por_que_funciona, ['identificación', 'giro']); assert.equal(v.tomas[0].funcion_narrativa, 'gancho');
+  assert.equal(v.desglose_v, 3); assert.deepEqual(v.por_que_funciona, ['identificación', 'giro']); assert.equal(v.tomas[0].funcion_narrativa, 'gancho');
   const fila = (toma, txt) => ({ toma, que_grabas: 'plano', texto_hablado: txt });
   const rep = (n, cta) => ({ titulo: `R${n}`, filas: [fila('B1', `hola ${n}`), fila('B2', `remate ${n}`)], cta, caption: 'ok #a' });
   const vari = (cta) => ({ titulo: 'V', que_cambia: 'punto de vista', filas: [{ t_inicio_s: 0, t_fin_s: 3, texto_hablado: 'uno' }, { t_inicio_s: 3, t_fin_s: 8, texto_hablado: 'dos' }], cta, caption: '' });
@@ -328,4 +328,17 @@ test('series, clips para IA y traducción', async () => {
   const mal = V.validateSerie({ episodios: [ep(1, 'resultado'), ep(2, 'resultado'), ep(3, 'magia')] }, base, comps);
   const msgs = mal.problemas.map((x) => x.msg).join('\n');
   assert.equal(mal.ok, false); assert.match(msgs, /Falta el episodio 4/); assert.match(msgs, /no indica qué variable/); assert.match(msgs, /faltan probabilidad, tiempo, esfuerzo/);
+});
+
+test('estilo cotidiano: robots, código u hologramas que no están en el original se marcan', async () => {
+  const V = await import('../SUBIR-A-HOSTINGER/radar/js/core/validate.js');
+  assert.deepEqual(V.imagenesTech('Un robot humanoide con líneas de código y luces de neón', 'una mujer en su cocina'), ['robot', 'humanoide', 'líneas de código', 'neón']);
+  assert.deepEqual(V.imagenesTech('usa su robot de cocina', 'la abuela con su robot de cocina'), []);
+  const tomas = [{ id: 'B1', t_inicio_s: 0, t_fin_s: 3, que_se_ve: 'Mujer en la cocina con el móvil' }];
+  const mal = V.validateEspejo({ filas: [{ toma: 'B1', que_grabas: 'Un robot holográfico responde', texto_hablado: 'Mi IA trabaja por ti', funcion: 'CTA' }], caption: '' }, tomas, NETWORKS.instagram, []);
+  assert.equal(mal.ok, false); assert.match(mal.problemas.map((p) => p.msg).join(), /imágenes que no están en el original \(robot, holográfico\)/);
+  const bien = V.validateEspejo({ filas: [{ toma: 'B1', que_grabas: 'Mujer en su cocina mira WhatsApp y sonríe', texto_hablado: 'Mi asistente contesta por mí', funcion: 'CTA' }], caption: '' }, tomas, NETWORKS.instagram, []);
+  assert.equal(bien.ok, true);
+  const v = V.buildVisual({ global: { personajes: [{ rol: 'clienta', descripcion: 'mujer de 40 años en una tienda', como_habla: 'rápido' }, {}] }, tomas: [{ t_inicio_s: 0, t_fin_s: 2 }] }, 2);
+  assert.deepEqual(v.personajes, [{ rol: 'clienta', descripcion: 'mujer de 40 años en una tienda', como_habla: 'rápido' }]); assert.equal(v.desglose_v, 3);
 });

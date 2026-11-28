@@ -25,7 +25,7 @@ await rota.route('**/js/ui/view-library.js', (r) => r.fulfill({ status: 404, bod
 await rota.goto('http://localhost:8766/');
 await rota.waitForSelector('h2:has-text("La app no terminó de cargar")', { timeout: 15000 });
 const diag = await rota.locator('#view pre').textContent();
-assert.match(diag, /Versión de la app: 11/); assert.match(diag, /Navegador: /);
+assert.match(diag, /Versión de la app: 12/); assert.match(diag, /Navegador: /);
 const [d] = await Promise.all([rota.waitForEvent('download'), rota.click('button:has-text("Rescatar mis datos")')]);
 const rescate = JSON.parse(await (await import('node:fs/promises')).readFile(await d.path(), 'utf8'));
 assert.equal(rescate.tablas.projects[0].tema, 'Mi proyecto real');

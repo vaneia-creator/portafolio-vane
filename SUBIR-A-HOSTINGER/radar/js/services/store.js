@@ -1,7 +1,7 @@
 // Ajustes y contadores diarios (localStorage) + base de datos local (IndexedDB).
 // Las claves de API se guardan solo en este navegador y se envían únicamente a su proveedor.
 
-import { DEFAULT_THRESHOLDS, DEFAULT_MODELS, DAILY_LIMITS } from '../core/config.js';
+import { DEFAULT_THRESHOLDS, DEFAULT_MODELS, DAILY_LIMITS, ESTILO_DEFECTO } from '../core/config.js';
 
 const LS_SETTINGS = 'radar.settings.v1';
 const LS_COUNTERS = 'radar.counters.v1';
@@ -30,6 +30,7 @@ export function getSettings() {
     currentProject: s.currentProject || null,
     captura: { reelsPorCuenta: 20, topAnalizar: 5, ...(s.captura || {}) },
     guardarVideos: s.guardarVideos !== false,
+    estilo: typeof s.estilo === 'string' && s.estilo.trim() ? s.estilo : ESTILO_DEFECTO,
     ultimoRespaldo: s.ultimoRespaldo || null,
   };
 }

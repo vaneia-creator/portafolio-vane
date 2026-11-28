@@ -1,7 +1,9 @@
 // Biblioteca: todos los reels de todos los proyectos, con lo que se sabe de cada uno.
 
-import { h, btn, input, fmt, table, link, empty, download, toCSV } from './dom.js';
-import { db } from '../services/store.js';
+import { h, btn, input, fmt, table, link, empty, download, toCSV, note } from './dom.js';
+import { db, getSettings } from '../services/store.js';
+import { actualizarGuion, generarPromptsIA } from '../pipeline.js';
+import { MODELOS_VIDEO } from '../core/config.js';
 import { renderOutput, textoReplicas, textoReplicaExacta, textoPromptsIA, textoSerie } from './view-generator.js';
 import { NETWORKS } from '../core/config.js';
 
@@ -56,7 +58,7 @@ export async function viewLibrary(app) {
     { h: 'cortes_por_10s', v: (f) => f.t?.visual?.cortes_por_10s }, { h: 'herramientas', v: (f) => (f.t?.visual?.herramientas || []).map((x) => x.nombre).join(', ') },
     { h: 'transcripcion', v: (f) => f.t?.texto }, { h: 'video_guardado', v: (f) => (f.video ? 'sí' : 'no') }, { h: 'versiones', v: (f) => f.versiones }, { h: 'capturado', v: (f) => f.r.captured_at },
   ];
-  return [h('section', { class: 'card' },
+  return [seccionMisGuiones(app, outputs), h('section', { class: 'card' },
     h('h2', {}, 'Biblioteca'),
     h('p', { class: 'hint' }, `Todo tu material de todos los proyectos: ${fmt.n(reels.length)} reels guardados, ${fmt.n(trans.length)} analizados, ${fmt.n(conVideo.size)} con video. Busca por tema, herramienta o frase para reutilizar ideas.`),
     h('div', { class: 'row' }, h('div', { class: 'field', style: 'flex:2 1 260px' }, buscar), h('div', { class: 'field', style: 'flex:1 1 200px' }, filtro), h('div', { class: 'field', style: 'flex:1 1 170px' }, orden)),
@@ -75,12 +77,12 @@ export async function viewLibrary(app) {
     seccionGuiones(app, outputs, proj, reels)];
 }
 
-const TIPO = { serie: 'Serie de contenido', prompts_ia: 'Prompts para video IA', replica_exacta: 'Réplica exacta + variaciones', replicas: '3 réplicas + 2 variaciones', espejo: 'Mi versión de un reel', guion: 'Guion desde un dolor', servicio: 'Oferta · servicio', infoproducto: 'Oferta · infoproducto' };
+const TIPO = { guion_guardado: 'Mi guion guardado', serie: 'Serie de contenido', prompts_ia: 'Prompts para video IA', replica_exacta: 'Réplica exacta + variaciones', replicas: '3 réplicas + 2 variaciones', espejo: 'Mi versión de un reel', guion: 'Guion desde un dolor', servicio: 'Oferta · servicio', infoproducto: 'Oferta · infoproducto' };
 
 /** Todos los guiones, versiones y ofertas generados, de todos los proyectos. */
 function seccionGuiones(app, outputs, proj, reels) {
   const st = app.state.lib;
-  const lista = [...outputs].sort((a, b) => (a.creado < b.creado ? 1 : -1));
+  const lista = outputs.filter((o) => o.tipo !== 'guion_guardado').sort((a, b) => (a.creado < b.creado ? 1 : -1));
   const abierto = lista.find((o) => o.id === st.salida);
   const reelDe = new Map(reels.map((r) => [r.id, r]));
   const textoPlano = (o) => {
@@ -105,4 +107,66 @@ function seccionGuiones(app, outputs, proj, reels) {
       { h: '', v: (o) => btn(st.salida === o.id ? 'Cerrar' : 'Ver', () => { st.salida = st.salida === o.id ? null : o.id; app.render(); }, 'small alt') },
     ], lista) : empty('Aún no has generado guiones ni ofertas.'),
     abierto ? renderOutput(abierto) : null);
+}
+
+export function textoGuionGuardado(o) {
+  const c = o.contenido_json;
+  return [`${o.nombre}`, c.notas ? `(${c.notas})` : '', '',
+    ...c.filas.map((f) => `${f.toma} (${f.t_inicio_s}–${f.t_fin_s} s)\n  Grabas: ${f.que_grabas}\n  Edición: ${f.edicion}\n  Dices: ${f.texto_hablado}\n  Texto en pantalla: ${f.texto_pantalla}`),
+    '', `Caption: ${c.caption}`].filter((x) => x !== '').join('\n');
+}
+
+/** "Mis guiones": los guiones que guardaste con nombre. Se editan aquí mismo, se copian y sirven para sacar prompts de video IA. */
+function seccionMisGuiones(app, outputs) {
+  const st = (app.state.mis ||= { abierto: null, modelo: 'seedance25', refs: 0 });
+  const guiones = outputs.filter((o) => o.tipo === 'guion_guardado').sort((a, b) => (a.actualizado < b.actualizado ? 1 : -1));
+  const card = h('section', { class: 'card', id: 'misGuiones' }, h('h2', {}, `Mis guiones (${guiones.length})`),
+    h('p', { class: 'hint' }, 'Los guiones que guardaste con "Guardar en Mis guiones" (desde tu versión, el editor, la réplica o una variación). Ábrelos para editarlos, copiarlos o sacar prompts de video IA.'));
+  if (!guiones.length) { card.append(empty('Aún no guardaste ningún guion.')); return card; }
+  const copiar = (o) => async () => { try { await navigator.clipboard.writeText(textoGuionGuardado(o)); alert('Guion copiado.'); } catch { download(`${o.nombre}.txt`, textoGuionGuardado(o), 'text/plain'); } };
+  card.append(table([
+    { h: 'Guion', wrap: true, v: (o) => h('span', {}, h('b', {}, o.nombre), h('br'), h('span', { class: 'muted' }, `${o.contenido_json.filas.length} tomas · actualizado el ${fmt.fechaHora(o.actualizado)}`)) },
+    { h: 'Origen', wrap: true, v: (o) => (o.origen?.url ? link(o.origen.url, o.origen.tipo === 'variacion' ? 'variación de un video' : o.origen.tipo === 'replica_exacta' ? 'réplica de un video' : 'tu versión de un reel') : '—') },
+    { h: '', v: (o) => h('span', { style: 'display:flex;gap:.3rem;flex-wrap:wrap' },
+      btn(st.abierto === o.id ? 'Cerrar' : 'Abrir y editar', () => { st.abierto = st.abierto === o.id ? null : o.id; app.render(); }, 'small alt'),
+      btn('Copiar', copiar(o), 'small alt'),
+      btn('Descargar', () => download(`${o.nombre}.txt`, textoGuionGuardado(o), 'text/plain'), 'small alt'),
+      btn('Eliminar', async () => { if (confirm(`¿Eliminar "${o.nombre}"?`)) { await db.del('outputs', o.id); await app.render(); } }, 'small danger')) },
+  ], guiones));
+  const o = guiones.find((x) => x.id === st.abierto);
+  if (o) {
+    const c = o.contenido_json;
+    const cambios = { filas: c.filas.map(() => ({})) };
+    const nom = input({ value: o.nombre, 'aria-label': 'Nombre del guion' });
+    nom.addEventListener('input', () => { cambios.nombre = nom.value; });
+    const area = (i, campo) => { const t = h('textarea', { style: 'min-height:3.2rem;font-size:.85rem', 'aria-label': `${campo} de ${c.filas[i].toma}` }, c.filas[i][campo] || ''); t.addEventListener('input', () => { cambios.filas[i][campo] = t.value; }); return t; };
+    const cap = h('textarea', { style: 'min-height:3.5rem' }, c.caption || '');
+    cap.addEventListener('input', () => { cambios.caption = cap.value; });
+    const mod = h('select', {}, Object.entries(MODELOS_VIDEO).map(([k, m]) => h('option', { value: k, selected: st.modelo === k }, m.nombre)));
+    mod.addEventListener('change', () => { st.modelo = mod.value; });
+    const refs = h('select', {}, [0, 1, 2, 3].map((n) => h('option', { value: n, selected: st.refs === n }, n ? `${n} imagen(es) de referencia` : 'Sin imágenes de referencia')));
+    refs.addEventListener('change', () => { st.refs = Number(refs.value); });
+    card.append(h('div', { class: 'card', style: 'margin-top:1rem' },
+      h('label', { class: 'field' }, h('span', {}, 'Nombre'), nom),
+      table([
+        { h: 'Toma', v: (f) => h('span', {}, h('b', {}, f.toma), h('br'), h('span', { class: 'mono' }, `${f.t_inicio_s}–${f.t_fin_s} s`)) },
+        { h: 'Qué grabas', wrap: true, v: (f) => area(c.filas.indexOf(f), 'que_grabas') },
+        { h: 'Edición', wrap: true, v: (f) => area(c.filas.indexOf(f), 'edicion') },
+        { h: 'Qué dices', wrap: true, v: (f) => area(c.filas.indexOf(f), 'texto_hablado') },
+        { h: 'Texto en pantalla', wrap: true, v: (f) => area(c.filas.indexOf(f), 'texto_pantalla') },
+      ], c.filas),
+      h('label', { class: 'field', style: 'margin-top:.6rem' }, h('span', {}, 'Caption'), cap),
+      h('div', { class: 'row' }, btn('Guardar cambios', () => app.run('Guardar guion', async () => { await actualizarGuion(o.id, cambios); })), btn('Copiar', copiar(o), 'alt')),
+      h('h3', { class: 'sub3' }, 'Prompts para generar este guion con IA'),
+      h('div', { class: 'row' }, h('label', { class: 'field', style: 'flex:1 1 220px' }, h('span', {}, 'Modelo'), mod), h('label', { class: 'field', style: 'flex:1 1 200px' }, h('span', {}, 'Referencias'), refs),
+        btn('Generar prompts', () => {
+          const s = getSettings();
+          if (!s.keys.groq && !s.keys.gemini) { alert('Falta la clave de Groq (Configuración).'); return; }
+          app.run('Prompts para IA', (log) => generarPromptsIA(o.id, 0, st.modelo, st.refs, log));
+        }))));
+    const ps = outputs.filter((x) => x.tipo === 'prompts_ia' && x.origen_id === o.id).sort((a, b) => (a.creado < b.creado ? 1 : -1));
+    for (const x of ps) card.append(renderOutput(x, async () => { if (confirm('¿Eliminar estos prompts?')) { await db.del('outputs', x.id); await app.render(); } }));
+    if (!c.filas.some((f) => f.t_fin_s > f.t_inicio_s)) card.append(note('warn', 'Este guion no tiene tiempos por toma: los prompts de video IA necesitan tiempos.'));
+  }
+  return card;
 }
