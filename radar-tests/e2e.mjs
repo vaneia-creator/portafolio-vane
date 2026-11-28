@@ -76,7 +76,7 @@ const igReels = (user, base) => Array.from({ length: 36 }, (_, i) => ({
   videoPlayCount: i === 9 ? base * 22 : i === 14 ? base * 4 : base + ((i * 7919) % base), likesCount: i === 5 ? -1 : 300 + i, commentsCount: 20 + i,
   videoDuration: 31.5, caption: `Caption ${i} de ${user}`, videoUrl: `https://cdn.example/${user}${i}.mp4`, isPinned: false,
 }));
-let lastRunInput = null; const runs = {}; let notasPorVideo = 0; let videoDescargas = 0, geminiCalls = 0, idiomaStt = 'spanish', propuestasVistas = 0;
+let lastRunInput = null; const runs = {}; let notasPorVideo = 0, versionesConNota = 0, versionesSinNota = 0; let videoDescargas = 0, geminiCalls = 0, idiomaStt = 'spanish', propuestasVistas = 0;
 await page.route('https://api.apify.com/**', async (route) => {
   const req = route.request(); const u = new URL(req.url());
   if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } });
@@ -163,7 +163,7 @@ await page.route('https://api.groq.com/openai/v1/chat/completions', (route) => {
     const ids = [...u.matchAll(/^(B\d+) \| /gm)].map((x) => x[1]);
     assert.ok(ids.length >= 3, 'el prompt lista las tomas del original'); assert.match(u, /pantalla grabada/); assert.match(u, /Creo bots de WhatsApp/);
     assert.match(u, /PERSONAJES DEL ORIGINAL[\s\S]*dueña de cafetería/);
-    assert.match(u, /NOTA DEL USUARIO[\s\S]*Mantener del video: La dueña detrás de la barra[\s\S]*Cómo quiero el guion: Tono divertido/); assert.match(u, /ESTILO OBLIGATORIO: Cotidiano y familiar[\s\S]*Prohibido[^.]*robots/);
+    if (u.includes('NOTA DEL USUARIO')) { assert.match(u, /NOTA DEL USUARIO[\s\S]*Mantener del video: La dueña detrás de la barra[\s\S]*Cómo quiero el guion: Tono divertido/); versionesConNota++; } else versionesSinNota++; assert.match(u, /ESTILO OBLIGATORIO: Cotidiano y familiar[\s\S]*Prohibido[^.]*robots/);
     const robot = u.includes('PROPUESTAS DEL USUARIO');
     out = { personajes: [{ original: 'dueña de cafetería', tu_version: 'dueña de pastelería con delantal' }], filas: ids.map((id, k) => ({ toma: id, que_grabas: robot && k === 0 ? 'Un robot humanoide atiende el mostrador' : k === 1 ? 'Grabación de pantalla de mi panel de bots' : 'Primer plano a cámara', edicion: 'Corte seco y subtítulos palabra a palabra', texto_hablado: k === ids.length - 1 ? 'Escríbeme BOT y te monto el tuyo' : k === 1 ? 'Así contesta tu bot mientras duermes' : 'Si tu negocio responde tarde, pierdes ventas', texto_pantalla: k === 1 ? 'BOT 24/7' : '', funcion: k === ids.length - 1 ? 'CTA' : k === 1 ? 'ESP' : 'DOL', que_cambia: 'Herramienta y beneficio de mi servicio' })),
       caption: 'Tu negocio vende mientras duermes #ia #whatsapp', actualizaciones: [{ original: 'Herramienta Vieja 1.0', actual: 'Herramienta Nueva 3', motivo: 'la anterior se retiró', verificar: true }], lista_de_grabacion: ['Grabar pantalla del panel'], que_ensena: 'Cómo responde un bot de WhatsApp' };
@@ -258,7 +258,7 @@ assert.equal(await page.locator('#reelDetail textarea[aria-label^="Qué quiero m
 await opc1.locator('tbody tr').first().locator('button:has-text("Crear mi versión")').click();
 await page.waitForTimeout(200); await idle();
 await page.waitForSelector('#miVersion');
-assert.equal(videoDescargas, 1); assert.equal(geminiCalls, 1);
+assert.equal(videoDescargas, 1); assert.equal(geminiCalls, 1); assert.equal(versionesConNota, 1, 'la primera versión usó la nota de su video');
 const ver = await page.locator('#miVersion').textContent();
 assert.match(ver, /Tu versión para Instagram Reels/); assert.match(ver, /Misma estructura que el original: 3 tomas, 17 s/, ver.slice(0, 800));
 assert.match(ver, /pantalla grabada del móvil/); assert.match(ver, /Grabación de pantalla de mi panel de bots/); assert.match(ver, /Escríbeme BOT/);
@@ -313,6 +313,25 @@ await page.reload(); await page.waitForSelector('h2:has-text("Opción 2")');
 assert.deepEqual(await page.locator('section.card:has(h2:has-text("Opción 2")) .tableWrap').nth(1).locator('tbody tr').allTextContents(), orden1);
 await page.screenshot({ path: `${SHOTS}/reels.png`, fullPage: true });
 console.log('OK ranking de referentes: top 10 con Mega-viral primero, idéntico tras recargar');
+
+// Lote: marcar varios videos y analizarlos o crear sus versiones de una vez
+const dAntesLote = videoDescargas;
+await page.locator('section.card:has(h2:has-text("Opción 1")) tbody tr').nth(1).locator('input[aria-label="Marcar este video"]').check();
+await page.locator('section.card:has(h2:has-text("Opción 2")) .tableWrap').nth(1).locator('tbody tr').nth(1).locator('input[aria-label="Marcar este video"]').check();
+assert.match(await page.locator('#lote').textContent(), /2 videos marcados/);
+await page.click('#lote button:has-text("Analizar marcados")'); await page.waitForTimeout(200); await idle();
+const logLote = await page.$$eval('#activityLog li', (l) => l.map((x) => x.textContent).join('\n'));
+assert.match(logLote, /\[1\/2\][\s\S]*\[2\/2\][\s\S]*2 de 2 listos/);
+assert.equal(videoDescargas, dAntesLote + 2, 'se analizaron los 2 marcados');
+assert.match(await page.locator('#lote').textContent(), /Marca videos con la casilla/, 'al terminar se desmarcan');
+await page.locator('section.card:has(h2:has-text("Opción 1")) thead input[aria-label="Marcar todos"]').check(); await page.waitForTimeout(200);
+assert.match(await page.locator('#lote').textContent(), /2 videos marcados/);
+const versionesAntes = await page.$$eval('section.card:has(h2:has-text("Opción 1")) tbody tr', (rs) => rs.filter((r) => /versión creada/.test(r.textContent)).length);
+await page.click('#lote button:has-text("Crear mi versión de los marcados")'); await page.waitForTimeout(200); await idle();
+assert.match(await page.$$eval('#activityLog li', (l) => l.map((x) => x.textContent).join('\n')), /Crear versiones \(2\)[\s\S]*2 de 2 listos/);
+const versionesDespues = await page.$$eval('section.card:has(h2:has-text("Opción 1")) tbody tr', (rs) => rs.filter((r) => /versión creada/.test(r.textContent)).length);
+assert.equal(versionesDespues, 2); assert.ok(versionesDespues > versionesAntes); assert.equal(versionesSinNota, 1, 'el video sin nota se creó sin nota');
+console.log('OK lote: marcar varios (o todos) y analizarlos o crear sus versiones de una vez, uno tras otro');
 
 // Desglosar y replicar: enlace de Instagram → desglose paso a paso → 3 réplicas + 2 variaciones con gancho
 await tab('Desglosar y replicar');
@@ -418,7 +437,7 @@ console.log('OK informe con procedencia');
 await tab('Biblioteca');
 await page.waitForSelector('h2:has-text("Guiones, versiones y ofertas")');
 const lib = await page.locator('main').textContent();
-assert.match(lib, /Con video guardado \(3\)/); assert.match(lib, /Réplica exacta \+ variaciones/); assert.match(lib, /Desglosar y replicar \(aparte\)/); assert.match(lib, /Oferta guardada antes|Oferta · servicio/); assert.match(lib, /Mi versión de un reel/);
+assert.match(lib, /Con video guardado \(5\)/); assert.match(lib, /Réplica exacta \+ variaciones/); assert.match(lib, /Desglosar y replicar \(aparte\)/); assert.match(lib, /Oferta guardada antes|Oferta · servicio/); assert.match(lib, /Mi versión de un reel/);
 // Mis guiones: abrir, editar, copiar y sacar prompts de video IA
 assert.match(lib, /Mis guiones \(1\)/); assert.match(lib, /Mi guion de la pastelería/);
 await page.click('#misGuiones button:has-text("Abrir y editar")');
@@ -444,14 +463,14 @@ const zipPath = `${SHOTS}/copia-test.zip`; await descarga.saveAs(zipPath);
 const { readZip } = await import('../SUBIR-A-HOSTINGER/radar/js/services/zip.js');
 const zb = (await import('node:fs')).readFileSync(zipPath);
 const entradas = await readZip(zb.buffer.slice(zb.byteOffset, zb.byteOffset + zb.length));
-assert.ok(entradas.some((e) => e.name === 'datos.json')); assert.equal(entradas.filter((e) => e.name.startsWith('videos/')).length, 3);
+assert.ok(entradas.some((e) => e.name === 'datos.json')); assert.equal(entradas.filter((e) => e.name.startsWith('videos/')).length, 5);
 const antes = await page.locator('#tusDatos .kpis').textContent();
 await tab('1 · Proyecto'); await page.click('button:has-text("Eliminar proyecto")'); await page.waitForTimeout(400);
 await tab('Configuración'); await page.waitForSelector('#tusDatos');
 assert.notEqual(await page.locator('#tusDatos .kpis').textContent(), antes);
 await page.setInputFiles('#tusDatos input[type=file]', zipPath); await page.waitForTimeout(300); await idle();
 assert.equal(await page.locator('#tusDatos .kpis').textContent(), antes, 'todo vuelve tal cual');
-assert.match(await lastLog(), /3 video\(s\) importados/);
+assert.match(await lastLog(), /5 video\(s\) importados/);
 console.log('OK copia completa: ZIP con datos y video; tras borrar el proyecto, importarla lo restaura todo');
 
 await tab('2 · Reels virales');

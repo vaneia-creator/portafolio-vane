@@ -80,6 +80,56 @@ export async function viewReels(app) {
     if (t) return h('span', { class: 'pill warn' }, 'solo audio');
     return h('span', { class: 'pill' }, 'pendiente');
   };
+  // --- Selección múltiple ---
+  st.sel = (st.sel || []).filter((id) => reelDe.has(id));
+  const contador = h('b', {}, '');
+  const barraAcciones = h('div', { class: 'row', style: 'align-items:center' });
+  const pintarBarra = () => {
+    const n = st.sel.length;
+    contador.textContent = n ? `${n} video${n === 1 ? '' : 's'} marcado${n === 1 ? '' : 's'}` : 'Marca videos con la casilla para procesarlos juntos';
+    barraAcciones.querySelectorAll('button').forEach((b) => { b.disabled = !n; });
+  };
+  const casilla = (id) => {
+    const c = h('input', { type: 'checkbox', checked: st.sel.includes(id), 'aria-label': 'Marcar este video', 'data-reel': id });
+    c.addEventListener('change', () => { st.sel = c.checked ? [...new Set([...st.sel, id])] : st.sel.filter((x) => x !== id); document.querySelectorAll(`input[data-reel="${CSS.escape(id)}"]`).forEach((x) => { x.checked = c.checked; }); pintarBarra(); });
+    return c;
+  };
+  const marcarTodos = (ids) => {
+    const c = h('input', { type: 'checkbox', checked: ids.length > 0 && ids.every((id) => st.sel.includes(id)), 'aria-label': 'Marcar todos' });
+    c.addEventListener('change', () => { st.sel = c.checked ? [...new Set([...st.sel, ...ids])] : st.sel.filter((x) => !ids.includes(x)); app.render(); });
+    return c;
+  };
+  const enLote = (titulo, fn) => {
+    const ids = [...st.sel];
+    if (!ids.length) return;
+    app.run(`${titulo} (${ids.length})`, async (log) => {
+      let ok = 0; const fallos = [];
+      for (let i = 0; i < ids.length; i++) {
+        const r = (await db.get('reels', ids[i])) || reelDe.get(ids[i]);
+        const nombre = r.url || r.nombre_archivo || r.id;
+        log(`[${i + 1}/${ids.length}] ${nombre}`);
+        try { await fn(r, log); ok++; } catch (e) { fallos.push(nombre); log(`  ✖ ${e.message} (sigo con el siguiente)`); }
+      }
+      log(`${ok} de ${ids.length} listos${fallos.length ? `; fallaron: ${fallos.join(', ')}` : ''}.`);
+      if (!fallos.length) st.sel = [];
+    });
+  };
+  barraAcciones.append(
+    btn('Analizar marcados', () => {
+      if (!s.keys.apify || !s.keys.groq) { alert('Faltan las claves de Apify y Groq (Configuración).'); return; }
+      enLote('Analizar videos', async (r, log) => {
+        const t = await db.get('transcripts', r.id);
+        if (t?.visual && (t.visual.desglose_v || 0) >= 3) { log('  ya estaba analizado: lo salto.'); return; }
+        await analizarReel(p, r, { onLog: log });
+      });
+    }, 'alt'),
+    btn('Crear mi versión de los marcados', () => {
+      if (!s.keys.apify || !s.keys.groq) { alert('Faltan las claves de Apify y Groq (Configuración).'); return; }
+      if (!p.nicho_usuario) { alert('Primero escribe tu servicio (lo que vendes) en la pestaña Proyecto.'); app.go('proyecto'); return; }
+      enLote('Crear versiones', (r, log) => crearMiVersion(p, r, st.red, log, r.nota));
+    }),
+    btn('Desmarcar', () => { st.sel = []; app.render(); }, 'small alt'));
+
   const redSel = h('select', {}, Object.entries(NETWORKS).map(([k, v]) => h('option', { value: k, selected: st.red === k }, v.nombre)));
   redSel.addEventListener('change', () => { st.red = redSel.value; });
 
@@ -90,6 +140,11 @@ export async function viewReels(app) {
     h('div', { class: 'row' }, h('label', { class: 'field', style: 'flex:0 1 260px' }, h('span', {}, 'Red donde publicarás tu versión'), redSel)),
     !p.nicho_usuario ? note('warn', 'Falta tu servicio en la pestaña Proyecto: es lo que la app usa para adaptar cada reel a lo que vendes.') : null,
     !s.keys.gemini ? note('warn', 'Falta la clave de Gemini (Configuración): sin ella no se puede copiar lo visual ni la edición.') : null));
+  if (reels.length) {
+    out.push(h('section', { class: 'card', id: 'lote', style: 'position:sticky;top:0;z-index:5' },
+      h('div', { class: 'row', style: 'align-items:center;margin-top:0;justify-content:space-between' }, contador, barraAcciones),
+      h('p', { class: 'hint' }, 'Se procesan uno tras otro, cada uno con su propia nota. "Analizar" salta los que ya están analizados. Si uno falla, sigue con el siguiente. Cada video descargado cuesta lo indicado abajo en Apify.')));
+  }
 
   // --- Opción 1: enlaces ---
   const ta = h('textarea', { placeholder: 'https://www.instagram.com/reel/…\nhttps://www.tiktok.com/@cuenta/video/…' }, st.enlaces);
@@ -107,6 +162,7 @@ export async function viewReels(app) {
     h('p', { class: 'hint' }, `Traer las cifras cuesta ${fmt.usd(ACTORS.igReels.usdPorResultado)} por reel. "Crear mi versión" descarga además el video: en Instagram Apify cobra ${fmt.usd(ACTORS.igReels.usdPorMBVideo)} por cada MB; en TikTok, ${fmt.usd(ACTORS.ttVideos.usdPorVideo)} por video. El costo real queda registrado en la actividad.`));
   if (elegidos.length) {
     cardA.append(table([
+      { h: marcarTodos(elegidos.map((r) => r.id)), v: (r) => casilla(r.id) },
       { h: 'Reel', wrap: true, v: (r) => h('span', {}, r.url ? link(r.url, `@${creDe.get(r.creator_id)?.handle || '—'}`) : `Tu archivo: ${r.nombre_archivo || '—'}`, ' · ', fmt.fecha(r.posted_at), h('br'), h('span', { class: 'muted' }, (r.caption || 'sin caption').slice(0, 70))) },
       { h: 'Vistas', n: true, v: (r) => fmt.n(r.views) },
       { h: 'Seguidores', n: true, v: (r) => fmt.n(creDe.get(r.creator_id)?.followers) },
@@ -153,6 +209,7 @@ export async function viewReels(app) {
         { h: 'Estado', wrap: true, v: (c) => { const r = R.porCreador[c.id]; if (c.error) return h('span', { class: 'pill bad' }, c.error); return r?.estado === 'ok' ? h('span', { class: 'pill ok' }, 'en el ranking') : h('span', { class: 'pill warn' }, r?.motivo || '—'); } },
       ], conDatos)));
       const cols = [
+        { h: marcarTodos(R.rows.slice(0, 10).map((x) => x.reel_id)), v: (x) => casilla(x.reel_id) },
         { h: '#', n: true, v: (x) => R.rows.indexOf(x) + 1 },
         { h: 'Reel', wrap: true, v: (x) => { const r = reelDe.get(x.reel_id); return h('span', {}, link(r.url, `@${creDe.get(r.creator_id)?.handle}`), ' · ', fmt.fecha(r.posted_at), h('br'), h('span', { class: 'muted' }, (r.caption || 'sin caption').slice(0, 70))); } },
         { h: 'Etiqueta', v: (x) => etiquetaPill(x.etiqueta) },
@@ -173,7 +230,7 @@ export async function viewReels(app) {
         h('h3', {}, `Los ${Math.min(10, R.rows.length)} que más destacan`),
         table(cols, R.rows.slice(0, 10)),
         h('div', { class: 'row' }, btn('Descargar ranking (CSV)', () => download('ranking-reels.csv', toCSV(csvCols, R.rows), 'text/csv'), 'alt')),
-        R.rows.length > 10 ? h('details', {}, h('summary', {}, `Ver los ${R.rows.length} reels`), table(cols, R.rows)) : null);
+        R.rows.length > 10 ? h('details', {}, h('summary', {}, `Ver los ${R.rows.length} reels`), table([{ h: '', v: (x) => casilla(x.reel_id) }, ...cols.slice(1)], R.rows)) : null);
     }
   }
   out.push(cardB);
@@ -231,6 +288,7 @@ export async function viewReels(app) {
       out.push(cont);
     }
   }
+  pintarBarra();
   return out;
 }
 
