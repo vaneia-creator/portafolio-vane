@@ -7,7 +7,7 @@ import { crearSerie, ESTUDIO } from '../pipeline.js';
 import { NETWORKS, HORMOZI, DIAS_SEMANA } from '../core/config.js';
 import { fechasSerie } from '../core/validate.js';
 import { renderOutput } from './view-generator.js';
-import { notaCampos } from './nota.js';
+import { notaVideo, tieneNota } from './nota.js';
 
 const hoy = () => new Date().toISOString().slice(0, 10);
 
@@ -47,13 +47,12 @@ export async function viewSeries(app) {
       field('Nombre de la serie (opcional)', campo('nombre', 'Ej.: 7 días vendiendo sin vender')),
       field('Audiencia (opcional)', campo('audiencia', 'Ej.: emprendedoras que venden por Instagram'))),
     h('div', { class: 'row' }, h('label', { class: 'field', style: 'flex:0 1 200px' }, h('span', {}, 'Empieza el'), ini), h('label', { class: 'field', style: 'flex:0 1 220px' }, h('span', {}, 'Red'), red)),
-    h('div', { class: 'field', style: 'margin-top:.6rem' }, h('span', {}, 'Días de publicación'), dias),
-    notaCampos(st, { mantener: 'Ej.: el personaje de la dueña en todos los episodios, la música', agregar: 'Ej.: un episodio con testimonio de una clienta', como: 'Ej.: episodios de menos de 30 s, tono cercano' })));
+    h('div', { class: 'field', style: 'margin-top:.6rem' }, h('span', {}, 'Días de publicación'), dias)));
 
   // --- Videos ---
   const fechas = fechasSerie(st.inicio, st.dias, Math.max(1, st.videos.length));
   const lista = h('section', { class: 'card' }, h('h2', {}, `Videos de la serie (${st.videos.length})`),
-    h('p', { class: 'hint' }, 'Marca los videos en el orden en que quieres publicarlos. Solo aparecen los que ya están analizados (de tus proyectos o de "Desglosar y replicar"), así no se vuelve a transcribir nada.'));
+    h('p', { class: 'hint' }, 'Marca los videos en el orden en que quieres publicarlos. Cada uno puede llevar su propia nota (qué mantener, qué agregar, cómo lo quieres). Solo aparecen los que ya están analizados, así no se vuelve a transcribir nada.'));
   if (!disponibles.length) lista.append(empty('Aún no hay videos analizados. Desglosa alguno en "Desglosar y replicar" o analízalo en "Reels virales".'));
   else {
     if (st.videos.length) {
@@ -61,7 +60,8 @@ export async function viewSeries(app) {
         const r = disponibles.find((x) => x.id === id);
         const subir = btn('↑', () => { if (i) { [st.videos[i - 1], st.videos[i]] = [st.videos[i], st.videos[i - 1]]; app.render(); } }, 'small alt');
         const quitar = btn('Quitar', () => { st.videos.splice(i, 1); app.render(); }, 'small danger');
-        return h('li', { style: 'margin:.3rem 0' }, h('b', {}, fechas[i] ? `${DIAS_SEMANA[new Date(`${fechas[i]}T00:00:00Z`).getUTCDay()]} ${fmt.fecha(`${fechas[i]}T12:00:00Z`)}` : 'sin fecha'), ' · ', nombre(r, cre), ' ', subir, ' ', quitar);
+        return h('li', { style: 'margin:.5rem 0' }, h('b', {}, fechas[i] ? `${DIAS_SEMANA[new Date(`${fechas[i]}T00:00:00Z`).getUTCDay()]} ${fmt.fecha(`${fechas[i]}T12:00:00Z`)}` : 'sin fecha'), ' · ', nombre(r, cre), ' ', subir, ' ', quitar,
+          notaVideo(r, { db, titulo: `episodio ${i + 1}` }));
       })));
     }
     const sel = h('select', {}, h('option', { value: '' }, '— añadir un video a la serie —'), disponibles.filter((r) => !st.videos.includes(r.id)).map((r) => {

@@ -320,7 +320,7 @@ Devuelve: {"personajes": [{"nombre": "…", "descripcion": "descripción visual 
 export function promptSerie(cfg, episodios, componentes) {
   const eps = episodios.map((e) => `EPISODIO ${e.n} · ${e.fecha} (${e.dia}) · video base: ${e.nombre}
   Formato: ${e.visual?.formato || '—'} | Premisa: ${e.visual?.premisa || '—'} | Estructura: ${e.visual?.estructura || '—'} | Giro: ${e.visual?.giro || '—'} | Emoción: ${e.visual?.emocion || '—'}
-  Por qué funciona: ${(e.visual?.por_que_funciona || []).join('; ') || '—'}
+  Por qué funciona: ${(e.visual?.por_que_funciona || []).join('; ') || '—'}${e.nota ? bloqueNota(e.nota).replace('NOTA DEL USUARIO', `NOTA DEL USUARIO PARA ESTE EPISODIO`) : ''}
   Tomas:
 ${e.tomas.map((t) => `    ${t.id} ${t.t_inicio_s}–${t.t_fin_s} s | ${t.funcion_narrativa || '—'} | se ve: ${t.que_se_ve || '—'} | dice: "${t.dice_es || t.dice || ''}" | pantalla: "${t.pantalla_es || t.texto_en_pantalla || ''}"`).join('\n')}`).join('\n\n');
   return {

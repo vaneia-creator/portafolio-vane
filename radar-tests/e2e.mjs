@@ -76,7 +76,7 @@ const igReels = (user, base) => Array.from({ length: 36 }, (_, i) => ({
   videoPlayCount: i === 9 ? base * 22 : i === 14 ? base * 4 : base + ((i * 7919) % base), likesCount: i === 5 ? -1 : 300 + i, commentsCount: 20 + i,
   videoDuration: 31.5, caption: `Caption ${i} de ${user}`, videoUrl: `https://cdn.example/${user}${i}.mp4`, isPinned: false,
 }));
-let lastRunInput = null; const runs = {}; let videoDescargas = 0, geminiCalls = 0, idiomaStt = 'spanish', propuestasVistas = 0;
+let lastRunInput = null; const runs = {}; let notasPorVideo = 0; let videoDescargas = 0, geminiCalls = 0, idiomaStt = 'spanish', propuestasVistas = 0;
 await page.route('https://api.apify.com/**', async (route) => {
   const req = route.request(); const u = new URL(req.url());
   if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } });
@@ -153,7 +153,8 @@ await page.route('https://api.groq.com/openai/v1/chat/completions', (route) => {
     out = { personajes: [{ nombre: 'Policía', descripcion: 'Uniforme azul, gafas de sol' }], clips: [...u.matchAll(/^CLIP (\d+) /gm)].map(([, n]) => ({ clip: Number(n), prompt: `Video vertical 9:16 de ${n}0 segundos. Persecución policial de noche, dolly lento hacia atrás, a la altura de los ojos. Speaker A: "Otra vez él". Sonido de sirenas y motor.` })), notas: ['Genera cada clip por separado y únelos en CapCut.'] };
   }
   else if (u.includes('Crea una SERIE')) {
-    const n = [...u.matchAll(/^EPISODIO (\d+) /gm)].length; assert.match(u, /Promesa: Aprender a vender en 7 días/); assert.match(u, /ecuación de valor/); assert.match(b.messages[0].content, /Hormozi/);
+    const n = [...u.matchAll(/^EPISODIO (\d+) /gm)].length;
+    assert.match(u, /EPISODIO 2[\s\S]*NOTA DEL USUARIO PARA ESTE EPISODIO[\s\S]*Agregar: Que salga una clienta feliz/); assert.match(u, /Promesa: Aprender a vender en 7 días/); assert.match(u, /ecuación de valor/); assert.match(b.messages[0].content, /Hormozi/);
     const comps = ['resultado', 'probabilidad', 'tiempo', 'esfuerzo'];
     out = { titulo_serie: '7 días vendiendo sin vender', arco: 'Del problema a la solución', promesa_final: 'Vendes sin parecer pesada', episodios: Array.from({ length: n }, (_, i) => ({ n: i + 1, titulo: `Día ${i + 1}`, rol_en_serie: i ? 'desarrollo' : 'apertura', ecuacion: { componente: comps[i % 4], como: 'Muestra un caso real' }, que_no_tocar: 'El giro del segundo 2', adaptacion: { dialogos: [{ toma: 'B1', original: 'Si eres coach', nuevo: 'Si vendes por WhatsApp' }], personajes: 'La clienta pasa a ser una emprendedora', otros: '' }, gancho: '¿Te ha pasado?', cta_siguiente: 'Mañana, el error 2', caption: `Día ${i + 1} #serie` })) };
   }
@@ -169,7 +170,8 @@ await page.route('https://api.groq.com/openai/v1/chat/completions', (route) => {
   }
   else if (u.includes('RÉPLICA EXACTA')) {
     assert.ok(!/Conseguir clientes|Creo bots|Coaches de salud/.test(u), 'la réplica no usa nada del proyecto');
-    if (u.includes('NOTA DEL USUARIO')) assert.match(u, /Agregar: Una toma final en mi local/);
+    if (u.includes('La dueña detrás de la barra')) { assert.doesNotMatch(u, /Una toma final en mi local/, 'cada video usa solo su propia nota'); notasPorVideo++; }
+    else if (u.includes('NOTA DEL USUARIO')) { assert.match(u, /Agregar: Una toma final en mi local/); notasPorVideo++; }
     const ids = [...u.matchAll(/^(B\d+) \| /gm)].map((x) => x[1]);
     const gancho = u.includes('CIERRE CON GANCHO');
     const cta = gancho ? { que_grabas: 'Primer plano', texto_hablado: 'Sígueme para la parte 2', texto_pantalla: 'Parte 2 →', duracion_s: 2 } : null;
@@ -242,9 +244,17 @@ assert.match(await page.$$eval('#activityLog li', (l) => l.map((x) => x.textCont
 console.log('OK reels por enlace: 2 traídos (uno de hace 400 días y otro de 2 días), enlaces inválidos ignorados, seguidores y vistas÷seguidores');
 
 // Crear mi versión: descarga el video, transcribe, Gemini mira las tomas y escribe la versión adaptada
-await page.click('summary:has-text("Añadir una nota antes de crear")');
-await page.fill('textarea[aria-label="Qué quiero mantener del video"]', 'La dueña detrás de la barra');
-await page.fill('textarea[aria-label="Cómo quiero el guion"]', 'Tono divertido y que hable yo a cámara');
+// Nota SOLO de este video (se guarda en el video)
+await opc1.locator('tbody tr').first().locator('button:has-text("Ver / añadir nota")').click();
+await page.waitForSelector('#reelDetail details.nota');
+await page.fill('#reelDetail textarea[aria-label^="Qué quiero mantener del video"]', 'La dueña detrás de la barra');
+await page.fill('#reelDetail textarea[aria-label^="Cómo quiero el guion"]', 'Tono divertido y que hable yo a cámara');
+await page.waitForTimeout(500);
+await page.reload(); await page.waitForSelector('h2:has-text("Opción 1")');
+assert.match(await opc1.locator('tbody tr').first().textContent(), /📝 con nota/);
+assert.doesNotMatch(await opc1.locator('tbody tr').nth(1).textContent(), /📝 con nota/, 'el otro video no tiene nota');
+await opc1.locator('tbody tr').first().locator('button:has-text("Ver / nota")').click();
+assert.equal(await page.locator('#reelDetail textarea[aria-label^="Qué quiero mantener del video"]').inputValue(), 'La dueña detrás de la barra', 'la nota sigue tras recargar');
 await opc1.locator('tbody tr').first().locator('button:has-text("Crear mi versión")').click();
 await page.waitForTimeout(200); await idle();
 await page.waitForSelector('#miVersion');
@@ -314,8 +324,10 @@ const dg = await page.locator('#desglose').textContent();
 for (const re of [/entretenimiento/, /Premisa: Pedir algo y que salga todo mal/, /Estructura: expectativa → malentendido → reacción exagerada/, /Giro o remate: El barista/, /Situación que todos vivimos/, /Promete un error que el espectador/, /Loop: La última frase/]) assert.match(dg, re, (await lastLog()));
 idiomaStt = 'spanish';
 assert.match(dg, /Traducido al español desde inglés/); assert.match(dg, /«Traducción de B1»/); assert.match(dg, /«EL ERROR \(es\)»/); assert.match(dg, /original: «EL ERROR»/);
-await page.click('summary:has-text("Añadir una nota antes de crear")');
-await page.fill('textarea[aria-label="Qué quiero agregar"]', 'Una toma final en mi local');
+const cardRep = page.locator('section.card:has(h2:has-text("Replicarlo"))');
+await cardRep.locator('summary:has-text("Añadir nota a este video")').click();
+await cardRep.locator('textarea[aria-label^="Qué quiero agregar"]').fill('Una toma final en mi local');
+await page.waitForTimeout(500);
 await page.check('text=Opcional: añadir un cierre');
 await page.fill('textarea[placeholder^="Ej.: que me sigan"]', 'Que me sigan para la parte 2');
 await run('Replicar');
@@ -341,7 +353,7 @@ const opcionPeg = (await selVideos.locator('option').allTextContents()).find((t)
 assert.ok(opcionPeg, 'el video analizado en el proyecto aparece para reutilizarlo');
 await selVideos.selectOption({ label: opcionPeg }); await page.waitForSelector('#desglose table');
 await run('Replicar');
-assert.equal(geminiCalls, gAntes, 'no se vuelve a analizar el video'); assert.match(await lastLog(), /Uso el desglose que ya tenías/);
+assert.equal(geminiCalls, gAntes, 'no se vuelve a analizar el video'); assert.equal(notasPorVideo, 2, 'cada réplica recibió la nota de su propio video'); assert.match(await lastLog(), /Uso el desglose que ya tenías/);
 // Subir un video desde el equipo: se guarda y se desglosa sin Apify
 const descAntes = videoDescargas;
 await page.setInputFiles('input[type=file][accept="video/*"] >> nth=0', { name: 'mi-video.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(300000, 7) });
@@ -361,6 +373,12 @@ await page.fill('textarea[placeholder^="Ej.: en 7 días"]', 'Aprender a vender e
 await page.fill('input[type=date]', '2026-11-27'); await page.locator('input[type=date]').dispatchEvent('change'); await page.waitForTimeout(200);
 for (let k = 0; k < 2; k++) { const se = page.locator('select:has(option:has-text("añadir un video"))'); await se.selectOption({ index: 1 }); await page.waitForTimeout(250); }
 assert.match(await page.locator('main').textContent(), /Viernes 27 nov 2026[\s\S]*Lunes 30 nov 2026/);
+// Nota propia del episodio 2 (solo de ese video)
+const ep2 = page.locator('li:has-text("Lunes 30 nov 2026")');
+await ep2.locator('details.nota').evaluate((d) => { d.open = true; });
+assert.equal(await ep2.locator('textarea[aria-label^="Qué quiero mantener del video"]').inputValue(), 'La dueña detrás de la barra', 'la serie muestra la nota que ese video ya tenía');
+await ep2.locator('textarea[aria-label^="Qué quiero agregar"]').fill('Que salga una clienta feliz');
+await page.waitForTimeout(500);
 await run('Crear la serie (2 episodios)');
 await page.waitForSelector('#series');
 const se = await page.locator('#series').textContent();

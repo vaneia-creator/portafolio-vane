@@ -220,6 +220,7 @@ function renderSerie(o, borrar) {
     ...c.episodios.map((e) => h('details', {},
       h('summary', {}, `Episodio ${e.n} · ${e.dia} ${e.fecha}: ${e.titulo || ''}`),
       e.falta ? note('bad', 'La IA no devolvió este episodio. Vuelve a crear la serie.') : h('div', {},
+        verNota(e.nota),
         h('p', { style: 'margin-top:.4rem' }, h('b', {}, 'Qué no tocar (lo que funciona): '), e.no_tocar || '—'),
         e.dialogos.length ? table([{ h: 'Toma', v: (d) => d.toma }, { h: 'Original', wrap: true, v: (d) => h('span', { class: 'muted' }, d.original || '—') }, { h: 'Nuevo diálogo', wrap: true, v: (d) => d.nuevo }], e.dialogos) : h('p', { class: 'hint' }, 'Sin cambios de diálogo.'),
         e.personajes ? h('p', { class: 'hint' }, h('b', {}, 'Personajes: '), e.personajes) : null,

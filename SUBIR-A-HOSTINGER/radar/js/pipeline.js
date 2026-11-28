@@ -79,11 +79,14 @@ export async function ingestMetrics(project, onLog) {
 
 async function guardarReels(project, creators, reels, capturado) {
   const filas = [], snaps = [], resumen = [];
+  const previos = new Map((await db.byProject('reels', project.id)).map((r) => [r.id, r]));
   for (const c of creators) {
     const propios = reels.filter((r) => r.handle === c.handle);
     for (const r of propios) {
       const { followers, handle, ...resto } = r; // los seguidores van en `creators`
-      filas.push({ ...resto, id: `${project.id}:${r.id}`, project_id: project.id, creator_id: c.id });
+      const id = `${project.id}:${r.id}`;
+      const prev = previos.get(id);
+      filas.push({ ...resto, id, project_id: project.id, creator_id: c.id, ...(prev?.nota ? { nota: prev.nota } : {}), ...(prev?.elegido ? { elegido: true } : {}) });
       snaps.push({ id: `${project.id}:${r.id}@${capturado}`, project_id: project.id, reel_id: `${project.id}:${r.id}`, captured_at: capturado, views: r.views, likes: r.likes, comments: r.comments });
     }
     resumen.push({ handle: c.handle, plataforma: c.plataforma, reels: propios.length, followers: c.followers });
@@ -138,7 +141,8 @@ export async function addReelsByUrl(project, texto, onLog) {
     }
     if (r.plataforma === 'instagram' && c.followers == null) igSinSeguidores.push(c);
     const { followers, handle, ...resto } = r;
-    await db.put('reels', { ...resto, id: `${project.id}:${r.id}`, project_id: project.id, creator_id: cid, elegido: true });
+    const prev = await db.get('reels', `${project.id}:${r.id}`);
+    await db.put('reels', { ...resto, id: `${project.id}:${r.id}`, project_id: project.id, creator_id: cid, elegido: true, ...(prev?.nota ? { nota: prev.nota } : {}) });
     await db.put('metric_snapshots', { id: `${project.id}:${r.id}@${capturado}`, project_id: project.id, reel_id: `${project.id}:${r.id}`, captured_at: capturado, views: r.views, likes: r.likes, comments: r.comments });
   }
   const handles = [...new Set(igSinSeguidores.map((c) => c.handle))];
@@ -677,7 +681,7 @@ export async function crearSerie(cfg, reelIds, onLog) {
     if (!tr) throw new Error(`El video ${i + 1} aún no está analizado.`);
     const anot = (await db.byProject('annotations', reel.project_id)).filter((a) => a.reel_id === reel.id);
     const cre = await db.get('creators', reel.creator_id);
-    episodios.push({ n: i + 1, fecha: fechas[i], dia: DIAS_SEMANA[new Date(`${fechas[i]}T00:00:00Z`).getUTCDay()], reel_id: reel.id, reel_url: reel.url,
+    episodios.push({ nota: notaLimpia(reel.nota), n: i + 1, fecha: fechas[i], dia: DIAS_SEMANA[new Date(`${fechas[i]}T00:00:00Z`).getUTCDay()], reel_id: reel.id, reel_url: reel.url,
       nombre: reel.plataforma === 'archivo' ? `archivo ${reel.nombre_archivo}` : `@${cre?.handle || "—"} (${reel.views != null ? `${reel.views.toLocaleString("es-ES", { useGrouping: "always" })} vistas` : "vistas no disponibles"})`,
       visual: tr.visual, tomas: tomasDe(tr, anot).map((t) => ({ id: t.id, t_inicio_s: t.t_inicio_s, t_fin_s: t.t_fin_s, funcion_narrativa: t.funcion_narrativa, que_se_ve: t.que_se_ve, dice: t.dice, dice_es: t.dice_es, texto_en_pantalla: t.texto_en_pantalla, pantalla_es: t.pantalla_es })) });
   }

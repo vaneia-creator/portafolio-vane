@@ -7,7 +7,7 @@ import { addReelsByUrl, addUploadedVideo, desglosar, replicarExacto, ESTUDIO, pr
 import { MODELOS_VIDEO } from '../core/config.js';
 import { NETWORKS } from '../core/config.js';
 import { renderOutput } from './view-generator.js';
-import { notaCampos } from './nota.js';
+import { notaVideo } from './nota.js';
 
 const nombreReel = (r, cre) => (r.plataforma === 'archivo' ? `Tu archivo: ${r.nombre_archivo}` : `@${cre?.handle || '—'} · ${fmt.fecha(r.posted_at)}`);
 
@@ -125,11 +125,11 @@ export async function viewReplicar(app) {
     h('div', { class: 'row' }, h('label', { class: 'field', style: 'flex:0 1 220px' }, h('span', {}, 'Red'), red), h('label', { class: 'field', style: 'flex:0 1 200px' }, h('span', {}, 'Variaciones'), nVar)),
     h('label', { class: 'row', style: 'align-items:center;gap:.5rem' }, chk, h('span', {}, 'Opcional: añadir un cierre que conecte con un servicio, producto u objetivo')),
     h('div', { class: 'row' }, cajaObj),
-    notaCampos(st, { mantener: 'Ej.: el diálogo exacto, el personaje del policía, la música', agregar: 'Ej.: una toma final en mi local', como: 'Ej.: que yo haga de protagonista, en mi casa, más corto' }),
+    notaVideo(reel, { db }),
     h('div', { class: 'row' }, btn('Replicar', () => {
       if (!s.keys.groq && !s.keys.gemini) { alert('Falta la clave de Groq (Configuración).'); return; }
       if (st.gancho && !st.objetivo.trim()) { alert('Escribe con qué conectar el cierre, o desmarca la opción.'); return; }
-      app.run('Replicar video', (log) => replicarExacto(reel, { red: st.red, gancho: st.gancho, objetivo: st.objetivo, variaciones: st.variaciones, nota: st.nota }, log))
+      app.run('Replicar video', (log) => (async () => { const fresco = (await db.get('reels', reel.id)) || reel; return replicarExacto(fresco, { red: st.red, gancho: st.gancho, objetivo: st.objetivo, variaciones: st.variaciones, nota: fresco.nota }, log); })())
         .then(() => document.getElementById('replicas')?.scrollIntoView({ behavior: 'smooth' }));
     }))));
 

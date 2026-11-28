@@ -6,7 +6,7 @@ import { ingestMetrics, ranking, analizarReel, crearMiVersion, addReelsByUrl, co
 import { embedUrl } from '../core/normalize.js';
 import { TAXONOMY, NETWORKS, ACTORS } from '../core/config.js';
 import { renderOutput, botonGuardarGuion } from './view-generator.js';
-import { notaCampos } from './nota.js';
+import { notaVideo, tieneNota } from './nota.js';
 
 function marcar(texto, gatillos) {
   let partes = [texto];
@@ -71,7 +71,7 @@ export async function viewReels(app) {
     if (!p.nicho_usuario) { alert('Primero escribe tu servicio (lo que vendes) en la pestaña Proyecto.'); app.go('proyecto'); return; }
     if (!s.keys.gemini && !confirm('Sin la clave de Gemini tu versión solo copiará lo que se dice, no lo visual ni la edición. ¿Continuar igualmente?')) return;
     app.state.reelId = r.id;
-    app.run('Crear mi versión', async (log) => { await crearMiVersion(p, r, st.red, log, st.nota); }).then(() => document.getElementById('miVersion')?.scrollIntoView({ behavior: 'smooth' }));
+    app.run('Crear mi versión', async (log) => { const fresco = (await db.get('reels', r.id)) || r; await crearMiVersion(p, fresco, st.red, log, fresco.nota); }).then(() => document.getElementById('miVersion')?.scrollIntoView({ behavior: 'smooth' }));
   };
   const estado = (id) => {
     const t = trans.find((x) => x.reel_id === id);
@@ -88,7 +88,6 @@ export async function viewReels(app) {
     h('h2', {}, 'Replica reels que ya funcionaron'),
     h('p', { class: 'hint' }, `Eliges un reel que funcionó y pulsas "Crear mi versión". La app descarga el video, transcribe lo que se dice, Gemini mira cada toma (plano, texto en pantalla, edición) y escribe tu guion con la misma estructura, el mismo visual y la misma edición, enseñando lo equivalente de tu servicio${p.nicho_usuario ? ` («${p.nicho_usuario}»)` : ''}. Si el original usa una herramienta antigua, la cambia por la actual y te lo señala.`),
     h('div', { class: 'row' }, h('label', { class: 'field', style: 'flex:0 1 260px' }, h('span', {}, 'Red donde publicarás tu versión'), redSel)),
-    notaCampos(st),
     !p.nicho_usuario ? note('warn', 'Falta tu servicio en la pestaña Proyecto: es lo que la app usa para adaptar cada reel a lo que vendes.') : null,
     !s.keys.gemini ? note('warn', 'Falta la clave de Gemini (Configuración): sin ella no se puede copiar lo visual ni la edición.') : null));
 
@@ -113,8 +112,8 @@ export async function viewReels(app) {
       { h: 'Seguidores', n: true, v: (r) => fmt.n(creDe.get(r.creator_id)?.followers) },
       { h: 'Vistas ÷ seguidores', n: true, v: (r) => { const f = creDe.get(r.creator_id)?.followers; return f && r.views != null ? `${fmt.d(r.views / f, 1)}×` : '—'; } },
       { h: 'Likes', n: true, v: (r) => (r.likes == null ? 'oculto' : fmt.n(r.likes)) },
-      { h: 'Estado', v: (r) => estado(r.id) },
-      { h: '', v: (r) => h('span', { style: 'display:flex;gap:.3rem' }, btn('Crear mi versión', () => crear(r), 'small'), btn('Ver', () => abrir(r.id), 'small alt')) },
+      { h: 'Estado', v: (r) => h('span', {}, estado(r.id), tieneNota(r) ? [h('br'), h('span', { class: 'pill' }, '📝 con nota')] : null) },
+      { h: '', v: (r) => h('span', { style: 'display:flex;gap:.3rem;flex-wrap:wrap' }, btn('Crear mi versión', () => crear(r), 'small'), btn(tieneNota(r) ? 'Ver / nota' : 'Ver / añadir nota', () => abrir(r.id), 'small alt')) },
     ], elegidos));
   }
   out.push(cardA);
@@ -161,8 +160,8 @@ export async function viewReels(app) {
         { h: 'vs. su normal', n: true, title: 'Vistas ÷ mediana de la cuenta (OS)', v: (x) => `${fmt.d(x.os, 1)}×` },
         { h: 'vs. seguidores', n: true, title: 'Vistas ÷ seguidores (AR)', v: (x) => (x.ar == null ? '—' : `${fmt.d(x.ar, 1)}×`) },
         { h: 'Score', n: true, title: '0,5·z + 0,3·ln(OS) + 0,2·percentil(EV)', v: (x) => fmt.d(x.score) },
-        { h: 'Estado', v: (x) => estado(x.reel_id) },
-        { h: '', v: (x) => h('span', { style: 'display:flex;gap:.3rem' }, btn('Crear mi versión', () => crear(reelDe.get(x.reel_id)), 'small'), btn('Ver', () => abrir(x.reel_id), 'small alt')) },
+        { h: 'Estado', v: (x) => h('span', {}, estado(x.reel_id), tieneNota(reelDe.get(x.reel_id)) ? [h('br'), h('span', { class: 'pill' }, '📝 con nota')] : null) },
+        { h: '', v: (x) => h('span', { style: 'display:flex;gap:.3rem;flex-wrap:wrap' }, btn('Crear mi versión', () => crear(reelDe.get(x.reel_id)), 'small'), btn('Ver / nota', () => abrir(x.reel_id), 'small alt')) },
       ];
       const csvCols = [
         { h: 'posicion', v: (x) => R.rows.indexOf(x) + 1 }, { h: 'url', v: (x) => reelDe.get(x.reel_id).url }, { h: 'cuenta', v: (x) => creDe.get(reelDe.get(x.reel_id).creator_id)?.handle },
@@ -197,6 +196,7 @@ export async function viewReels(app) {
           ['Compartidos', r.shares == null ? 'no disponible' : fmt.n(r.shares)], ['Duración', r.duration_s == null ? '—' : `${fmt.d(r.duration_s, 1)} s`]]
           .map(([k, v]) => h('div', { class: 'kpi' }, h('b', {}, v), h('span', {}, k)))),
       h('p', { class: 'hint', style: 'margin-top:.6rem' }, `Fuente: ${r.fuente_dato}. Capturado el ${fmt.fechaHora(r.captured_at)}.`),
+      notaVideo(r, { db, abierta: true }),
       h('div', { class: 'row noprint' },
         btn(mias.length ? 'Crear otra versión' : 'Crear mi versión', () => crear(r)),
         btn(t ? 'Volver a analizar' : 'Solo analizar', () => app.run('Análisis del reel', (log) => analizarReel(p, r, { onLog: log })), 'alt'),
