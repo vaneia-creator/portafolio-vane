@@ -5,6 +5,7 @@ import { db } from '../services/store.js';
 import * as PL from '../pipeline.js';
 import { NETWORKS, HORMOZI } from '../core/config.js';
 import { guardarGuion } from '../pipeline.js';
+import { verNota } from './nota.js';
 
 const TIPOS = { servicio: 'Servicio', infoproducto: 'Infoproducto', guion: 'Guion' };
 
@@ -22,6 +23,7 @@ function renderEspejo(o, borrar) {
     h('h2', {}, `Tu versión para ${red.nombre}`),
     h('p', { class: 'hint' }, 'Basada en ', link(c.reel_url, 'este reel'), `${c.reel_views != null ? ` (${fmt.n(c.reel_views)} vistas)` : ''} · escrita por ${o.generado_por} el ${fmt.fechaHora(o.creado)}${c.con_visual ? ` · visual observado por ${c.visual_modelo}` : ''}`),
     !c.con_visual ? note('warn', 'Este reel se analizó sin video: los planos y la edición son una propuesta, no una copia del original.') : null,
+    verNota(c.nota), c.propuestas ? h('div', { class: 'note' }, h('b', {}, 'Tus propuestas: '), c.propuestas) : null,
     note(v.ok ? 'ok' : 'bad', v.ok ? `Misma estructura que el original: ${c.filas.length} tomas, ${v.duracion_s} s, sin frases copiadas, caption de ${v.caption_chars} caracteres y ${v.hashtags} hashtag(s).` : 'Revisa estos puntos (o pulsa "Crear otra versión"):',
       v.problemas.length ? h('ul', {}, v.problemas.map((x) => h('li', {}, `${x.nivel === 'error' ? 'Error' : 'Aviso'}: ${x.msg}`))) : null),
     c.que_ensena ? h('p', { style: 'margin-top:.6rem' }, h('b', {}, 'Qué enseña tu versión: '), c.que_ensena) : null,
@@ -110,6 +112,7 @@ function renderReplicaExacta(o, borrar) {
   const card = h('section', { class: 'card' },
     h('h2', {}, 'Cómo replicarlo exactamente'),
     h('p', { class: 'hint' }, 'Basado en ', c.reel_url ? link(c.reel_url, 'este video') : `tu archivo ${c.reel_nombre || ''}`, `${c.reel_views != null ? ` (${fmt.n(c.reel_views)} vistas)` : ''} · ${o.generado_por} · ${fmt.fechaHora(o.creado)} · ${red.nombre}`),
+    verNota(c.nota),
     r.resumen ? h('p', { style: 'margin-top:.4rem' }, h('b', {}, 'El video: '), r.resumen) : null,
     r.necesitas.length ? h('div', {}, h('h3', { class: 'sub3' }, 'Lo que necesitas'), h('ul', {}, r.necesitas.map((x) => h('li', {}, x)))) : null,
     r.problemas.length ? note(r.ok ? 'warn' : 'bad', h('ul', {}, r.problemas.map((x) => h('li', {}, x.msg)))) : null,
@@ -204,7 +207,7 @@ function renderSerie(o, borrar) {
   return h('section', { class: 'card' },
     h('h2', {}, `Serie: ${c.titulo}`),
     h('p', { class: 'hint' }, `${c.episodios.length} episodios · ${NETWORKS[o.red]?.nombre} · ${o.generado_por} · ${fmt.fechaHora(o.creado)}`),
-    h('p', {}, h('b', {}, 'Objetivo: '), c.objetivo), h('p', {}, h('b', {}, 'Promesa: '), c.promesa_final || c.promesa),
+    h('p', {}, h('b', {}, 'Objetivo: '), c.objetivo), h('p', {}, h('b', {}, 'Promesa: '), c.promesa_final || c.promesa), verNota(c.nota),
     c.arco ? h('p', { class: 'hint' }, h('b', {}, 'Arco: '), c.arco) : null,
     c.problemas.length ? note(c.ok ? 'warn' : 'bad', h('ul', {}, c.problemas.map((x) => h('li', {}, x.msg)))) : null,
     h('h3', { class: 'sub3' }, 'Calendario'),

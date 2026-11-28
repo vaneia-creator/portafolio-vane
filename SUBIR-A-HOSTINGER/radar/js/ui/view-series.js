@@ -7,6 +7,7 @@ import { crearSerie, ESTUDIO } from '../pipeline.js';
 import { NETWORKS, HORMOZI, DIAS_SEMANA } from '../core/config.js';
 import { fechasSerie } from '../core/validate.js';
 import { renderOutput } from './view-generator.js';
+import { notaCampos } from './nota.js';
 
 const hoy = () => new Date().toISOString().slice(0, 10);
 
@@ -46,7 +47,8 @@ export async function viewSeries(app) {
       field('Nombre de la serie (opcional)', campo('nombre', 'Ej.: 7 días vendiendo sin vender')),
       field('Audiencia (opcional)', campo('audiencia', 'Ej.: emprendedoras que venden por Instagram'))),
     h('div', { class: 'row' }, h('label', { class: 'field', style: 'flex:0 1 200px' }, h('span', {}, 'Empieza el'), ini), h('label', { class: 'field', style: 'flex:0 1 220px' }, h('span', {}, 'Red'), red)),
-    h('div', { class: 'field', style: 'margin-top:.6rem' }, h('span', {}, 'Días de publicación'), dias)));
+    h('div', { class: 'field', style: 'margin-top:.6rem' }, h('span', {}, 'Días de publicación'), dias),
+    notaCampos(st, { mantener: 'Ej.: el personaje de la dueña en todos los episodios, la música', agregar: 'Ej.: un episodio con testimonio de una clienta', como: 'Ej.: episodios de menos de 30 s, tono cercano' })));
 
   // --- Videos ---
   const fechas = fechasSerie(st.inicio, st.dias, Math.max(1, st.videos.length));

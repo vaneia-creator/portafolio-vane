@@ -239,6 +239,22 @@ export async function analizarReel(project, reel, { archivo, onLog } = {}) {
 }
 export const transcribeAndAnnotate = analizarReel;
 
+/** Nota del usuario sin campos vacíos (o null). */
+export function notaLimpia(nota) {
+  const n = { mantener: String(nota?.mantener || '').trim(), agregar: String(nota?.agregar || '').trim(), como: String(nota?.como || '').trim() };
+  return n.mantener || n.agregar || n.como ? n : null;
+}
+/** Si el usuario pidió mantener frases del original en su nota, copiarlas no es un error sino lo pedido. */
+function permitirLoPedido(v, nota) {
+  const pedido = normText(`${nota?.mantener || ''} ${nota?.como || ''}`);
+  if (!pedido) return v;
+  const problemas = v.problemas.map((p) => {
+    const m = /copia una frase del original \("([^"]+)"\)/.exec(p.msg);
+    return m && pedido.includes(normText(m[1]).split(' ').slice(0, 3).join(' ')) ? { nivel: 'aviso', msg: `${p.msg.replace(/\.$/, '')} (lo pediste en tu nota).` } : p;
+  });
+  return { ...v, problemas, ok: !problemas.some((p) => p.nivel === 'error') };
+}
+
 /** Tomas del original con lo que se dice en cada una (de la transcripción) y sus funciones. */
 function tomasDe(tr, anot) {
   let tomas = tr.visual?.tomas;
@@ -274,7 +290,7 @@ export async function asegurarTraduccion(reel, onLog, { forzar = false } = {}) {
 }
 
 /** "Crear mi versión": analiza el reel si hace falta y escribe el guion espejo adaptado al servicio del usuario. */
-export async function crearMiVersion(project, reel, redKey, onLog) {
+export async function crearMiVersion(project, reel, redKey, onLog, nota = null) {
   if (!project.nicho_usuario) throw new Error('Escribe tu servicio (lo que vendes) en la pestaña Proyecto: sin eso no se puede adaptar el reel.');
   let tr = await db.get('transcripts', reel.id);
   const sinPersonajes = tr?.visual && (tr.visual.desglose_v || 0) < 3 && getSettings().keys.gemini;
@@ -291,15 +307,16 @@ export async function crearMiVersion(project, reel, redKey, onLog) {
   const [menciones, clusters] = await Promise.all([db.byProject('pain_mentions', project.id), db.byProject('pain_clusters', project.id)]);
   const citas = menciones.filter((m) => m.cluster_id).sort((a, b) => b.intensidad - a.intensidad || (a.id < b.id ? -1 : 1)).slice(0, 6).map((m) => m.cita_corta);
   onLog(`Escribiendo tu versión para ${red.nombre} (${tomas.length} tomas)…`);
-  const r = await llmJSON({ ...P.promptEspejo(project, red, reel, tomas, tr.visual, anot, citas, null, getSettings().estilo), maxTokens: 4500 }, onLog);
+  const r = await llmJSON({ ...P.promptEspejo(project, red, reel, tomas, tr.visual, anot, citas, null, getSettings().estilo, nota), maxTokens: 4500 }, onLog);
   const fuentes = [tr.texto, reel.caption, ...tomas.map((t) => t.texto_en_pantalla), ...tomas.map((t) => t.voz)];
-  const v = validateEspejo(r.json, tomas, red, fuentes);
+  const v = permitirLoPedido(validateEspejo(r.json, tomas, red, fuentes), nota);
   const act = (Array.isArray(r.json?.actualizaciones) ? r.json.actualizaciones : [])
     .map((a) => ({ original: String(a?.original || '').trim(), actual: String(a?.actual || '').trim(), motivo: String(a?.motivo || '').trim() })).filter((a) => a.original && a.actual);
   const out = {
     id: uid('out'), project_id: project.id, tipo: 'espejo', red: redKey, reel_id: reel.id, creado: r.fecha,
     generado_por: `${r.proveedor} · ${r.modelo}`, formula_version: formulaVersion(getSettings().thresholds),
     contenido_json: {
+      nota: notaLimpia(nota),
       reel_url: reel.url, reel_views: reel.views, con_visual: !!tr.visual, visual_modelo: tr.visual?.modelo || null,
       formato: tr.visual?.formato || '', subtitulos: tr.visual?.subtitulos || '', musica: tr.visual?.musica || '', cortes_por_10s: tr.visual?.cortes_por_10s ?? null,
       filas: v.filas, caption: v.caption, actualizaciones: act,
@@ -496,7 +513,7 @@ export const ESTUDIO = Object.freeze({ id: 'estudio', tema: 'Desglosar y replica
 export const proyectoNeutro = (reel) => ({ ...ESTUDIO, id: reel.project_id });
 
 /** Guía para recrear el video exacto + variaciones. Totalmente independiente de los proyectos. */
-export async function replicarExacto(reel, { red: redKey, gancho, objetivo, variaciones = 3 }, onLog) {
+export async function replicarExacto(reel, { red: redKey, gancho, objetivo, variaciones = 3, nota = null }, onLog) {
   if (gancho && !String(objetivo || '').trim()) throw new Error('Escribe con qué quieres conectar el cierre, o desmarca la opción.');
   // Reutiliza el análisis que ya exista (de cualquier proyecto): solo analiza si el video no tiene desglose visual.
   let tr = await db.get('transcripts', reel.id);
@@ -508,14 +525,14 @@ export async function replicarExacto(reel, { red: redKey, gancho, objetivo, vari
   const tomas = tomasDe(tr, anot);
   const red = NETWORKS[redKey];
   onLog(`Escribiendo cómo replicarlo exacto y ${variaciones} variaciones…`);
-  const r = await llmJSON({ ...P.promptReplicaExacta(red, reel, tomas, tr.visual, { gancho, objetivo: String(objetivo || '').trim(), variaciones, estilo: getSettings().estilo }), maxTokens: 5000 }, onLog);
+  const r = await llmJSON({ ...P.promptReplicaExacta(red, reel, tomas, tr.visual, { gancho, objetivo: String(objetivo || '').trim(), variaciones, estilo: getSettings().estilo, nota }), maxTokens: 5000 }, onLog);
   const v = validateReplicaExacta(r.json, tomas, red, gancho, variaciones);
   const out = {
     id: uid('out'), project_id: ESTUDIO.id, tipo: 'replica_exacta', red: redKey, reel_id: reel.id, creado: r.fecha,
     generado_por: `${r.proveedor} · ${r.modelo}`, formula_version: formulaVersion(getSettings().thresholds),
     contenido_json: {
       reel_url: reel.url, reel_nombre: reel.nombre_archivo || null, reel_views: reel.views, gancho: !!gancho, objetivo: gancho ? String(objetivo).trim() : '',
-      formato: tr.visual.formato, estructura: tr.visual.estructura, visual_modelo: tr.visual.modelo, ...v,
+      formato: tr.visual.formato, estructura: tr.visual.estructura, visual_modelo: tr.visual.modelo, ...v, nota: notaLimpia(nota),
     },
   };
   await db.put('outputs', out);
@@ -633,7 +650,7 @@ export async function rehacerEspejo(project, o, propuestas, onLog) {
   const red = NETWORKS[o.red];
   const actual = o.contenido_json.filas.map((f) => `${f.toma}: grabas "${f.que_grabas}" | edición "${f.edicion}" | dices "${f.texto_hablado}" | pantalla "${f.texto_pantalla}"`).join('\n') + `\nCaption: ${o.contenido_json.caption}`;
   onLog('Rehaciendo tu versión con tus propuestas…');
-  const r = await llmJSON({ ...P.promptEspejo(project, red, reel, tomas, tr?.visual, anot, [], { actual, propuestas: String(propuestas).trim() }, getSettings().estilo), maxTokens: 4500 }, onLog);
+  const r = await llmJSON({ ...P.promptEspejo(project, red, reel, tomas, tr?.visual, anot, [], { actual, propuestas: String(propuestas).trim() }, getSettings().estilo, o.contenido_json.nota), maxTokens: 4500 }, onLog);
   const v = validateEspejo(r.json, tomas, red, [tr?.texto, reel?.caption, ...tomas.map((t) => t.texto_en_pantalla), ...tomas.map((t) => t.voz)]);
   const nuevo = { ...o, id: uid('out'), creado: r.fecha, generado_por: `${r.proveedor} · ${r.modelo}`, rehecho_de: o.id,
     contenido_json: { ...o.contenido_json, propuestas: String(propuestas).trim(), filas: v.filas, caption: v.caption,
@@ -670,7 +687,7 @@ export async function crearSerie(cfg, reelIds, onLog) {
   const r = await llmJSON({ ...P.promptSerie({ ...cfg, red: red.nombre, estilo: getSettings().estilo }, episodios, comps), maxTokens: 5500 }, onLog);
   const v = validateSerie(r.json, episodios.map(({ visual, ...e }) => ({ ...e, formato: visual?.formato || '' })), comps);
   const out = { id: uid('out'), project_id: ESTUDIO.id, tipo: 'serie', red: cfg.red, creado: r.fecha, generado_por: `${r.proveedor} · ${r.modelo}`,
-    contenido_json: { nombre: cfg.nombre || '', objetivo: cfg.objetivo.trim(), promesa: cfg.promesa.trim(), audiencia: cfg.audiencia || '', inicio: cfg.inicio, dias: cfg.dias, ...v, titulo: v.titulo || cfg.nombre || 'Serie' } };
+    contenido_json: { nota: notaLimpia(cfg.nota), nombre: cfg.nombre || '', objetivo: cfg.objetivo.trim(), promesa: cfg.promesa.trim(), audiencia: cfg.audiencia || '', inicio: cfg.inicio, dias: cfg.dias, ...v, titulo: v.titulo || cfg.nombre || 'Serie' } };
   await db.put('outputs', out);
   return out;
 }

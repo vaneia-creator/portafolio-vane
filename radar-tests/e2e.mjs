@@ -161,13 +161,15 @@ await page.route('https://api.groq.com/openai/v1/chat/completions', (route) => {
     if (u.includes('PROPUESTAS DEL USUARIO')) { propuestasVistas++; assert.match(u, /pastelería/); assert.match(u, /VERSIÓN ACTUAL/); }
     const ids = [...u.matchAll(/^(B\d+) \| /gm)].map((x) => x[1]);
     assert.ok(ids.length >= 3, 'el prompt lista las tomas del original'); assert.match(u, /pantalla grabada/); assert.match(u, /Creo bots de WhatsApp/);
-    assert.match(u, /PERSONAJES DEL ORIGINAL[\s\S]*dueña de cafetería/); assert.match(u, /ESTILO OBLIGATORIO: Cotidiano y familiar[\s\S]*Prohibido[^.]*robots/);
+    assert.match(u, /PERSONAJES DEL ORIGINAL[\s\S]*dueña de cafetería/);
+    assert.match(u, /NOTA DEL USUARIO[\s\S]*Mantener del video: La dueña detrás de la barra[\s\S]*Cómo quiero el guion: Tono divertido/); assert.match(u, /ESTILO OBLIGATORIO: Cotidiano y familiar[\s\S]*Prohibido[^.]*robots/);
     const robot = u.includes('PROPUESTAS DEL USUARIO');
     out = { personajes: [{ original: 'dueña de cafetería', tu_version: 'dueña de pastelería con delantal' }], filas: ids.map((id, k) => ({ toma: id, que_grabas: robot && k === 0 ? 'Un robot humanoide atiende el mostrador' : k === 1 ? 'Grabación de pantalla de mi panel de bots' : 'Primer plano a cámara', edicion: 'Corte seco y subtítulos palabra a palabra', texto_hablado: k === ids.length - 1 ? 'Escríbeme BOT y te monto el tuyo' : k === 1 ? 'Así contesta tu bot mientras duermes' : 'Si tu negocio responde tarde, pierdes ventas', texto_pantalla: k === 1 ? 'BOT 24/7' : '', funcion: k === ids.length - 1 ? 'CTA' : k === 1 ? 'ESP' : 'DOL', que_cambia: 'Herramienta y beneficio de mi servicio' })),
       caption: 'Tu negocio vende mientras duermes #ia #whatsapp', actualizaciones: [{ original: 'Herramienta Vieja 1.0', actual: 'Herramienta Nueva 3', motivo: 'la anterior se retiró', verificar: true }], lista_de_grabacion: ['Grabar pantalla del panel'], que_ensena: 'Cómo responde un bot de WhatsApp' };
   }
   else if (u.includes('RÉPLICA EXACTA')) {
     assert.ok(!/Conseguir clientes|Creo bots|Coaches de salud/.test(u), 'la réplica no usa nada del proyecto');
+    if (u.includes('NOTA DEL USUARIO')) assert.match(u, /Agregar: Una toma final en mi local/);
     const ids = [...u.matchAll(/^(B\d+) \| /gm)].map((x) => x[1]);
     const gancho = u.includes('CIERRE CON GANCHO');
     const cta = gancho ? { que_grabas: 'Primer plano', texto_hablado: 'Sígueme para la parte 2', texto_pantalla: 'Parte 2 →', duracion_s: 2 } : null;
@@ -240,6 +242,9 @@ assert.match(await page.$$eval('#activityLog li', (l) => l.map((x) => x.textCont
 console.log('OK reels por enlace: 2 traídos (uno de hace 400 días y otro de 2 días), enlaces inválidos ignorados, seguidores y vistas÷seguidores');
 
 // Crear mi versión: descarga el video, transcribe, Gemini mira las tomas y escribe la versión adaptada
+await page.click('summary:has-text("Añadir una nota antes de crear")');
+await page.fill('textarea[aria-label="Qué quiero mantener del video"]', 'La dueña detrás de la barra');
+await page.fill('textarea[aria-label="Cómo quiero el guion"]', 'Tono divertido y que hable yo a cámara');
 await opc1.locator('tbody tr').first().locator('button:has-text("Crear mi versión")').click();
 await page.waitForTimeout(200); await idle();
 await page.waitForSelector('#miVersion');
@@ -249,6 +254,7 @@ assert.match(ver, /Tu versión para Instagram Reels/); assert.match(ver, /Misma 
 assert.match(ver, /pantalla grabada del móvil/); assert.match(ver, /Grabación de pantalla de mi panel de bots/); assert.match(ver, /Escríbeme BOT/);
 assert.match(ver, /Herramienta Vieja 1\.0 → Herramienta Nueva 3/); assert.match(ver, /Comprueba que sigan vigentes/);
 const det = await page.locator('#reelDetail').textContent();
+assert.match(ver, /Tu nota: Mantener: La dueña detrás de la barraCómo: Tono divertido/);
 assert.match(ver, /Personajes \(se mantienen del original\)[\s\S]*dueña de pastelería con delantal/);
 assert.match(det, /Cómo está hecho \(toma a toma\)/); assert.match(det, /Personajes: dueña de cafetería/); assert.match(det, /Palabra a palabra, amarillos/); assert.match(det, /«EL ERROR»/); assert.match(det, /1,8 cortes \/ 10 s/);
 assert.match(await page.$$eval('#activityLog li', (l) => l.map((x) => x.textContent).join('\n')), /Video recibido en memoria \(0\.3 MB/);
@@ -308,11 +314,14 @@ const dg = await page.locator('#desglose').textContent();
 for (const re of [/entretenimiento/, /Premisa: Pedir algo y que salga todo mal/, /Estructura: expectativa → malentendido → reacción exagerada/, /Giro o remate: El barista/, /Situación que todos vivimos/, /Promete un error que el espectador/, /Loop: La última frase/]) assert.match(dg, re, (await lastLog()));
 idiomaStt = 'spanish';
 assert.match(dg, /Traducido al español desde inglés/); assert.match(dg, /«Traducción de B1»/); assert.match(dg, /«EL ERROR \(es\)»/); assert.match(dg, /original: «EL ERROR»/);
+await page.click('summary:has-text("Añadir una nota antes de crear")');
+await page.fill('textarea[aria-label="Qué quiero agregar"]', 'Una toma final en mi local');
 await page.check('text=Opcional: añadir un cierre');
 await page.fill('textarea[placeholder^="Ej.: que me sigan"]', 'Que me sigan para la parte 2');
 await run('Replicar');
 await page.waitForSelector('#replicas');
 const rp = await page.locator('#replicas').textContent();
+assert.match(rp, /Tu nota: Agregar: Una toma final en mi local/);
 for (const re of [/Cómo replicarlo exactamente/, /Persecución en GTA con giro final/, /GTA V/, /original: «EL ERROR»/, /original: «Si eres coach y»/, /Modo director, cámara 1/, /El giro justo en el segundo 2/, /Variaciones que pueden funcionar \(3\)/, /Sígueme para la parte 2|Variación 1/]) assert.match(rp, re);
 assert.equal(await page.locator('#replicas details').count(), 3);
 assert.equal(await page.locator('#replicas .pill.bad').count(), 0, 'réplica y variaciones válidas');

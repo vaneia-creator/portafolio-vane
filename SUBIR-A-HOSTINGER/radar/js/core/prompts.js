@@ -177,7 +177,7 @@ Devuelve: {"global": {…}, "tomas": [{…}]}`,
  * "Mi versión": misma estructura, visual, edición y tipo de enseñanza; contenido adaptado al servicio del usuario.
  * Las tomas, sus tiempos y la descripción del original los pone el código; el modelo solo escribe la versión nueva.
  */
-export function promptEspejo(project, red, reel, tomas, visual, anot, citas, rehacer = null, estilo = '') {
+export function promptEspejo(project, red, reel, tomas, visual, anot, citas, rehacer = null, estilo = '', nota = null) {
   const filas = tomas.map((t) => `${t.id} | ${t.t_inicio_s}–${t.t_fin_s} s | plano: ${t.plano || '—'} | se ve: ${t.que_se_ve || '—'} | texto en pantalla: "${t.texto_en_pantalla || ''}" | edición: ${t.edicion || '—'} | dice: "${t.dice || ''}"${t.dice_es ? ` (en español: "${t.dice_es}")` : ''} | función: ${t.funciones || '—'}`).join('\n');
   const glob = visual
     ? `Formato: ${visual.formato || '—'}. Subtítulos: ${visual.subtitulos || 'no hay'}. Música: ${visual.musica || 'no hay'}. Gancho visual del primer segundo: ${visual.gancho_visual || '—'}. Ritmo: ${visual.cortes_por_10s ?? '—'} cortes cada 10 s. Qué enseña: ${visual.que_ensena || '—'}. Herramientas que aparecen: ${(visual.herramientas || []).map((x) => `${x.nombre} (${x.para_que})`).join('; ') || 'ninguna'}. Llamado a la acción: ${visual.llamado_accion || 'ninguno'}.`
@@ -197,7 +197,7 @@ MI NEGOCIO:
 - A quién se lo vendo: ${project.audiencia || 'no indicado'}
 - Red donde lo publico: ${red.nombre} (caption de ${red.limites.captionMax} caracteres como máximo${red.limites.hashtagsMax != null ? `, ${red.limites.hashtagsMax} hashtags como máximo` : ''}).
 ${citas.length ? `Frases reales de mi audiencia (usa su lenguaje cuando encaje):\n${citas.map((c) => `- "${c}"`).join('\n')}\n` : ''}
-${bloqueEstilo(estilo, visual)}
+${bloqueEstilo(estilo, visual)}${bloqueNota(nota)}
 
 TAREA: escribe MI VERSIÓN de este reel.
 1. Una fila por cada toma del original (${tomas.map((t) => t.id).join(', ')}), en el mismo orden. Cada toma conserva su duración, su tipo de plano, su edición y el mismo estilo de texto en pantalla.
@@ -268,7 +268,7 @@ ${filas}
 
 Se publicará en ${red.nombre}.
 ${gancho}
-${bloqueEstilo(opciones.estilo, v)}
+${bloqueEstilo(opciones.estilo, v)}${bloqueNota(opciones.nota)}
 
 TAREA 1 · RÉPLICA EXACTA: explica cómo recrear ESTE MISMO video, igual al original: mismo contenido, mismas tomas, mismos tiempos, misma edición. Para cada toma (${tomas.map((t) => t.id).join(', ')}), en orden:
 - "que_grabas": qué grabar o capturar exactamente para conseguir esa toma (encuadre, ángulo, acción, y si es un videojuego o una app: qué escena, modo, cámara o momento capturar).
@@ -338,7 +338,7 @@ Reglas:
 3. Cada episodio mueve UNA variable de la ecuación de valor: "resultado" (sube el resultado soñado), "probabilidad" (sube la probabilidad percibida), "tiempo" (baja el tiempo de espera) o "esfuerzo" (baja el esfuerzo). Entre todos deben cubrir las cuatro si hay 4 episodios o más.
 4. Hilo conductor: cada episodio deja un gancho hacia el siguiente y el último cumple la promesa y cierra con el objetivo.
 5. Conserva los personajes de cada video (mismo tipo de persona, papel y lugar). Si cambias un personaje para dar continuidad, que siga siendo una persona común.
-6. Estilo: ${cfg.estilo || 'cotidiano y familiar'}
+6. Estilo: ${cfg.estilo || 'cotidiano y familiar'}${bloqueNota(cfg.nota)}
 Devuelve:
 {"titulo_serie": "…", "arco": "cómo avanza la serie en 2 o 3 frases", "promesa_final": "la promesa en una frase para el público",
  "episodios": [{"n": 1, "titulo": "…", "rol_en_serie": "…", "ecuacion": {"componente": "${componentes.join('" | "')}", "como": "…"}, "que_no_tocar": "…", "adaptacion": {"dialogos": [{"toma": "B1", "original": "…", "nuevo": "…"}], "personajes": "…", "otros": "…"}, "gancho": "primera frase o imagen", "cta_siguiente": "cómo engancha con el próximo episodio", "caption": "…"}]}`,
@@ -355,4 +355,12 @@ export function bloqueEstilo(estilo, visual) {
 ${pers}
 ESENCIA QUE NO SE TOCA: premisa "${v.premisa || '—'}", emoción "${v.emocion || '—'}", giro "${v.giro || '—'}", y el mismo tono, ritmo y nivel de cotidianidad del original.
 ESTILO OBLIGATORIO: ${estilo || 'cotidiano y familiar para público general.'}`;
+}
+
+/** Nota del usuario antes de generar: qué mantener del video, qué agregar y cómo quiere el guion. */
+export function bloqueNota(nota) {
+  const n = nota || {};
+  const l = [['Mantener del video', n.mantener], ['Agregar', n.agregar], ['Cómo quiero el guion', n.como]].filter(([, v]) => String(v || '').trim());
+  if (!l.length) return '';
+  return `\nNOTA DEL USUARIO (síguela al pie de la letra; manda sobre las demás instrucciones si chocan):\n${l.map(([k, v]) => `- ${k}: ${String(v).trim()}`).join('\n')}\n`;
 }

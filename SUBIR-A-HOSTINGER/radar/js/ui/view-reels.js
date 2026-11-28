@@ -6,6 +6,7 @@ import { ingestMetrics, ranking, analizarReel, crearMiVersion, addReelsByUrl, co
 import { embedUrl } from '../core/normalize.js';
 import { TAXONOMY, NETWORKS, ACTORS } from '../core/config.js';
 import { renderOutput, botonGuardarGuion } from './view-generator.js';
+import { notaCampos } from './nota.js';
 
 function marcar(texto, gatillos) {
   let partes = [texto];
@@ -70,7 +71,7 @@ export async function viewReels(app) {
     if (!p.nicho_usuario) { alert('Primero escribe tu servicio (lo que vendes) en la pestaña Proyecto.'); app.go('proyecto'); return; }
     if (!s.keys.gemini && !confirm('Sin la clave de Gemini tu versión solo copiará lo que se dice, no lo visual ni la edición. ¿Continuar igualmente?')) return;
     app.state.reelId = r.id;
-    app.run('Crear mi versión', async (log) => { await crearMiVersion(p, r, st.red, log); }).then(() => document.getElementById('miVersion')?.scrollIntoView({ behavior: 'smooth' }));
+    app.run('Crear mi versión', async (log) => { await crearMiVersion(p, r, st.red, log, st.nota); }).then(() => document.getElementById('miVersion')?.scrollIntoView({ behavior: 'smooth' }));
   };
   const estado = (id) => {
     const t = trans.find((x) => x.reel_id === id);
@@ -87,6 +88,7 @@ export async function viewReels(app) {
     h('h2', {}, 'Replica reels que ya funcionaron'),
     h('p', { class: 'hint' }, `Eliges un reel que funcionó y pulsas "Crear mi versión". La app descarga el video, transcribe lo que se dice, Gemini mira cada toma (plano, texto en pantalla, edición) y escribe tu guion con la misma estructura, el mismo visual y la misma edición, enseñando lo equivalente de tu servicio${p.nicho_usuario ? ` («${p.nicho_usuario}»)` : ''}. Si el original usa una herramienta antigua, la cambia por la actual y te lo señala.`),
     h('div', { class: 'row' }, h('label', { class: 'field', style: 'flex:0 1 260px' }, h('span', {}, 'Red donde publicarás tu versión'), redSel)),
+    notaCampos(st),
     !p.nicho_usuario ? note('warn', 'Falta tu servicio en la pestaña Proyecto: es lo que la app usa para adaptar cada reel a lo que vendes.') : null,
     !s.keys.gemini ? note('warn', 'Falta la clave de Gemini (Configuración): sin ella no se puede copiar lo visual ni la edición.') : null));
 
